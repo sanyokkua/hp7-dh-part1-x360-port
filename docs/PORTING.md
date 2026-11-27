@@ -138,6 +138,7 @@ Game facts:
 | 8–14 fps for ~10 s entering the road chase: one 9.3 s frame, then 0.3–4.5 s ones, all "pipeline" waits | For 2 s after a loading screen (a frame of under 64 draws) the command processor waited in full for each new pipeline. Each draw waited before the next queued its own, so the 3 workers compiled one at a time; cold on MoltenVK a pipeline takes 100–600 ms (69 at the road chase's first frame). Not the cache: `pipelines.bin` is saved every 10 s and at exit, and a second visit compiles in ~1 ms (MoltenVK cache plus macOS's Metal cache, which is per executable path) | That window gets a budget, 50 ms a frame and 100 ms in all (`gpu/pipeline_wait_budget.h`, `NFSMW_PIPELINE_LOAD_WAIT_US`); the rest queue at once and their draws are skipped until ready. Sky chase entry, cold: worst pipeline wait 1521 ms (frames of 1667, 667, 283 ms) → 51 ms, then ~4 s of some draws skipped at a steady frame rate. 6 workers or `MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION` didn't shorten that (Metal's compiler is the limit), so the thread count stays |
 | XMA voices silent (menu music; in combat up to 11 voices at once): 0 XMA frames decoded | XAudio (XDK 11775) programs its XMA contexts itself: a 96-byte shadow per context, copied into the 64-byte hardware context, then a `stwbrx` of the context's bit to the kick register (0x650 at 0x7FEA1940 + 4·(index/32), `sub_8236D8B0`); a read-back pass (`sub_8236D740`, between 0x601 = 2 and 3 at 0x7FEA1804) copies dwords 0–3 back and locks (0x690, 0x7FEA1A40); a new voice clears (0x6A0, 0x7FEA1A80, `sub_8236CF18`). It gets the context index from the context array's physical address in register 0x600 (0x7FEA1800, `sub_8236CEB8`, `lwbrx`). All of this was plain memory: nothing decoded, and 0x600 read 0 | The recompiled code's MMIO stores (`PPC_MM_STORE_U32`, a store before `eieio`) go to `XmaWriteRegister` for 0x7FEA0000–0x7FEAFFFF (`runtime/cpu/guest_mmio.h`, force-included; `apu/xma_registers.h`): a kick runs one decode pass as `XMAEnableContext` does, a clear is Xenia's `Clear`, a lock needs nothing (passes are synchronous). `XmaInit` makes the context array at startup and puts its address in 0x600. Register kicks skip the EA players' starved-ring fake (it moved the write offset onto unread output), and a read offset changed since the last pass drops the frame in progress (as Xenia) |
 
+| (latent) Textures sampled with the fetch constant's filters only | A tfetch instruction carries its own mag/min/mip/anisotropy filters that replace the fetch constant's (Xenia: `GetSamplerParameters` merges the shader's sampler binding). The runtime ignored them. DH1's sky shaders set them: 2:1 anisotropy on slots 0–5, point mag/min/mip on slots 6–8 | `gpu/texture_filters.h`: the translator records the first tfetch's filters per slot, the draw patches fetch dword 3 before the texture lookup (also the texture cache's key, so its sampler follows). Pixel shader's filters win for a slot both stages read. `NFSMW_SHADER_FILTERS=0` = old rule. No visible change in the sky (A/B shots); the tunnel was not reached by a script. Runtime-wide: backport candidate |
 The first four and the XamContentGetCreator fix are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
 change makes other games size their heaps larger, so retest each game rather than copy it blindly. The XenonRecomp
 fix is for every X360 port: OotP's, HBP's, ProStreet's and Undercover's generated C also end a function at a
@@ -212,6 +213,19 @@ recompiled `memset` (§2 patch 0019, §4). Kept from that investigation, for lat
 - Register 0x606 (CurrentContextIndex, 0x7FEA1818, read by `sub_823AE370`) stays 0, so XAudio never sees a
   context as busy. Xenia rotates it; not needed so far.
 - Not checked by ear: the owner should listen to the menus and combat.
+
+**Road chase glitch report (2026-11-27)**, checked against references:
+- "(A) Talk" on the right during the whole sky and road chase: **the real game shows it** (PS3 walkthrough
+  screenshots on portforward.com show "(X) Talk" on the road and in the sky; the Xenia Canary report's sky
+  screenshots show "(A) Talk"). Not a bug.
+- Yellow diagonal bands on the tunnel walls: the PS3 reference shows the same bands (tile rows on the curved wall in
+  perspective, a tilted camera). Ours look sharper and more contrasty in the owner's recording, but no scripted run
+  reached the tunnel (the sky's "Defeat all Death Eaters" needs aimed kills; script and virtual-pad aiming failed,
+  "Mission Failed"), so the wall's draw, shader and fetch constants were not captured. Open, needs a save at the road
+  chase. Suspects left, all Xenia does and the runtime doesn't: the fetch constant's per-axis gradient exponent
+  (`grad_exp_adjust_h/v`, dword 4 bits 22:31) and the result exponent (`exp_adjust`, dword 3 bits 13:18); none of the
+  sky's textures sets either. The 16x anisotropy default sharpens distant textures beyond the console's.
+- Sky scan: no other glitch seen; the light glow behind Hagrid's arm is in Xenia's screenshot too.
 
 Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check, the
 overlay audit, the kit/DMG/installer test, and later chapters.

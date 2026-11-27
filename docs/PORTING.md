@@ -94,6 +94,11 @@ X=tools/XenonRecomp; clang++ -std=c++20 -O2 -include cstdlib -I$X/XenonUtils -I$
   function, and `bdz` always printed a `goto` to a label the function doesn't have. XenonRecomp patch **0018**
   turns CTR branches (`bdz`, `bdnz`, `bdzf`, `bdnzf`, `bdnzt`) to an address outside the function into a
   conditional tail call.
+- XenonRecomp patch **0019**: the function analysis took `bdzlr`/`bdnzlr` as an unconditional `blr` (it tested
+  only BO's "ignore the condition" bit, not "ignore CTR"). The CRT `memset` (`sub_82355E40`, a leaf with no
+  `.pdata`) ends in `stb; bdzlr; stb; bdzlr; stb; blr` and was cut after the first `bdzlr`, so its tail stored
+  one byte where it should store 2 or 3 (the rest became the dead functions `sub_82355ED0`/`sub_82355ED8`). It
+  is the only such site in DH1; the regenerated C differs only in `memset`. See §4.
 - Result: 0 FATAL, 0 `// ERROR`, 57 files, 78 MB. The full build takes 32 s wall time (271 s CPU) on an M1 Pro
   with 10 cores. `ctest`: 84 of 84 pass.
 
@@ -128,9 +133,23 @@ Game facts:
 | No frame: the main thread waits forever in the sound engine | Wwise's thread waits (wait-any) on an XNotify listener and two events; the listener wasn't waitable (STATUS_INVALID_HANDLE) and the thread spun | `XamListener` is a `Waitable`, signalled while notifications are queued (as Xenia). A wait on a non-waitable handle is logged once |
 | Loading stops in the game's halt, "Out of Memory … heap 0" | The game sizes its last heap (0) from `MmQueryStatistics`. The runtime's 64 MB physical heap counted as the title's, so heap 0 got 21.75 MB | Available = 512 MB less the kernel's 0x300 pages and the title's own (as Xenia); the runtime's heap is left out |
 | (stub) | `KeInitializeDpc` was unimplemented (2 calls at boot) | Fills in the KDPC (type 19, routine, context) |
+| Crash (or a hang in `sub_822C05E0`) in Wwise's audio or bank thread after 3–4 minutes of combat in the sky chase | The recompiled `memset` left the last 1–2 bytes unset when its length ended in 2 or 3 bytes past a word (§2, patch 0019). Wwise's random-container info (`sub_82318CC0`: two bit arrays of `(n+7)/8` bytes in one block, cleared by one `memset`) kept stale "blocked" bits in its second array. Picks then ran past the playlist (`sub_822F5590`: an index of 9 in a 4-item container, already in the menus at 37 s) and set bits past the block: Wwise's TLSF headers and small objects in pool 4 (heap 9) were overwritten, and the audio thread later called through a broken object | XenonRecomp: `bdzlr`/`bdnzlr` don't end a function |
 
-All four are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
-change makes other games size their heaps larger, so retest each game rather than copy it blindly.
+The first four are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
+change makes other games size their heaps larger, so retest each game rather than copy it blindly. The XenonRecomp
+fix is for every X360 port: OotP's, HBP's, ProStreet's and Undercover's generated C also end a function at a
+`bdzlr` (2 sites each, likely the same CRT `memset`); not yet checked in those games.
+
+How it was found (probes in `runtime/game/hp7/debug_probe*.cpp`, removed):
+- A ring of Wwise's pool allocations and frees (`AK::MemoryMgr::Malloc` `sub_8231C5C8`, `Malign` `sub_8231C668`,
+  `Free` `sub_8231C6F8`, pool table at `[0x824F655C]`, 80 bytes per pool, TLSF at +64), dumped for the guest
+  registers at the crash. One crash was in TLSF's free: the size word after a live block had a stray high byte.
+- A sweep of every live block's TLSF header (the size at ptr-4, the next block's at ptr+size) at the start and
+  end of each audio frame (`sub_822C1570`): the first bad header appeared inside one audio frame, after a
+  2-byte block from `sub_82318CC0` that held 13 bytes of bits.
+- Hooks on the bit-array accessors (`sub_82318A90`/`AC8`/`B00`/`B40`/`B90`/`BC8`/`C00`) checking the index
+  against the allocated size: out-of-range picks from 37 s on, the second array non-zero straight after its
+  `memset`. With the fix: none in the same script.
 
 ## 5. Verified
 
@@ -142,30 +161,24 @@ change makes other games size their heaps larger, so retest each game rather tha
 - Controls: the PS4 pad works in menus and in gameplay. Hold LT (L2) to lock on, RT (R2) to cast; Start opens the
   pause menu. A/"Talk" does nothing in the sky chase, as expected.
 - No visual glitches seen so far.
+- The memset fix (patch 0019), with the combat script
+  `42:START,46:START,50-150/4:A,152-480/1:RT,155-480/6:A,160-480/9:RL`: 2 of 2 runs of 490 s with no crash or
+  hang (3 autosaves, 30 fps to the end). The unpatched build crashed in the same script at 243.9 s, and at 172–184 s in
+  5 more runs of the earlier script.
 
 ## 6. Open
 
-**Crash after about 3–4 minutes of combat in the sky chase** (9 of 9 runs, including the owner's: 184–263 s; never
-with no input):
-- Wwise's audio thread (`sub_822EDD88` → `sub_822C1570` → `sub_822C05E0` / `sub_822BB110` → `sub_822D7530` /
-  `sub_822D1368`) calls through a voice-source object that was freed and reused. Its vtable is 0 or 1, or points
-  into `.text` (an indirect call to 0x38600001 = `li r3,1`). The objects are in Wwise's physical pool (heap 9,
-  0xBAB00000+), around 0xBAE4xxxx–0xBAE6xxxx.
-- Ruled out:
-  - Same-core concurrency. A per-processor lock for processor 4 (Wwise's and XAudio's threads, affinity 0x10)
-    still crashed, with the render callback under it too. The experiment was reverted.
-  - `SB_GUEST_TSO`, which is on by default.
-  - The XMA software path: 0 frames are decoded with `NFSMW_XMA=1`, `NFSMW_XMA=2` or `NFSMW_XMA_SILENT=1`, and
-    it still crashes.
-  - LL/SC ABA: Wwise's few `lwarx` sites are refcounts.
-  - Debug probes (they were in some builds; a clean build crashes too).
-- XMA: XAudio (XDK 11775) calls no `XMA*` API. Up to 11 contexts get input and valid output, yet nothing is
-  decoded. The MMIO stores it makes (after `eieio`, `sub_8236D740`/`8236D8B0`/`8236CF18`) were decoded as XMA
-  registers 0x601, 0xB08, 0xAB8 and 0xAF8 at runtime, not the kick/lock/clear registers (0x650/0x690/0x6A0)
-  assumed from Xenia. The register-hook experiment was reverted. Sound still works for the owner, so Wwise
-  probably decodes most audio in software. Whether these contexts matter is open.
-- Next: find who frees the source (Wwise's pool free, with the caller) and what the audio thread does at the
-  moment (a voice ending or being virtualised).
+**Fixed: the crash after about 3–4 minutes of combat in the sky chase** (10 of 10 runs before, 184–263 s): the
+recompiled `memset` (§2 patch 0019, §4). Kept from that investigation, for later:
+- Ruled out along the way: same-core concurrency (a per-processor lock for processor 4), `SB_GUEST_TSO`, the XMA
+  software path, LL/SC ABA, and GPU-thread stores into Wwise's heap (none of the write-watch paths reached
+  0x1AB00000–0x1C000000 in a crashing run).
+- XMA, still open: XAudio (XDK 11775) calls no `XMA*` API but `XMACreateContext`/`XMAReleaseContext`
+  (`sub_8236CF18`/`sub_8236D028`). It programs the contexts itself and writes the XMA registers after `eieio`:
+  0x601 at 0x7FEA1804 and per-context bit masks (`stwbrx`) at 0x7FEA1940 + 4·(index/32) (`sub_8236D8B0`, 0x650,
+  Xenia's kick) and 0x7FEA19C0 + 4·(index/32) (`sub_8236D740`, 0x670). These are plain memory here, so those
+  contexts never decode. Sound works for the owner, so Wwise decodes most audio in software; whether some
+  sounds are missing is open.
 
 Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check, the
 overlay audit, the kit/DMG/installer test, and later chapters.

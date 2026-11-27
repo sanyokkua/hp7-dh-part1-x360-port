@@ -134,6 +134,7 @@ Game facts:
 | Loading stops in the game's halt, "Out of Memory … heap 0" | The game sizes its last heap (0) from `MmQueryStatistics`. The runtime's 64 MB physical heap counted as the title's, so heap 0 got 21.75 MB | Available = 512 MB less the kernel's 0x300 pages and the title's own (as Xenia); the runtime's heap is left out |
 | (stub) | `KeInitializeDpc` was unimplemented (2 calls at boot) | Fills in the KDPC (type 19, routine, context) |
 | Crash (or a hang in `sub_822C05E0`) in Wwise's audio or bank thread after 3–4 minutes of combat in the sky chase | The recompiled `memset` left the last 1–2 bytes unset when its length ended in 2 or 3 bytes past a word (§2, patch 0019). Wwise's random-container info (`sub_82318CC0`: two bit arrays of `(n+7)/8` bytes in one block, cleared by one `memset`) kept stale "blocked" bits in its second array. Picks then ran past the playlist (`sub_822F5590`: an index of 9 in a 4-item container, already in the menus at 37 s) and set bits past the block: Wwise's TLSF headers and small objects in pool 4 (heap 9) were overwritten, and the audio thread later called through a broken object | XenonRecomp: `bdzlr`/`bdnzlr` don't end a function |
+| XMA voices silent (menu music; in combat up to 11 voices at once): 0 XMA frames decoded | XAudio (XDK 11775) programs its XMA contexts itself: a 96-byte shadow per context, copied into the 64-byte hardware context, then a `stwbrx` of the context's bit to the kick register (0x650 at 0x7FEA1940 + 4·(index/32), `sub_8236D8B0`); a read-back pass (`sub_8236D740`, between 0x601 = 2 and 3 at 0x7FEA1804) copies dwords 0–3 back and locks (0x690, 0x7FEA1A40); a new voice clears (0x6A0, 0x7FEA1A80, `sub_8236CF18`). It gets the context index from the context array's physical address in register 0x600 (0x7FEA1800, `sub_8236CEB8`, `lwbrx`). All of this was plain memory: nothing decoded, and 0x600 read 0 | The recompiled code's MMIO stores (`PPC_MM_STORE_U32`, a store before `eieio`) go to `XmaWriteRegister` for 0x7FEA0000–0x7FEAFFFF (`runtime/cpu/guest_mmio.h`, force-included; `apu/xma_registers.h`): a kick runs one decode pass as `XMAEnableContext` does, a clear is Xenia's `Clear`, a lock needs nothing (passes are synchronous). `XmaInit` makes the context array at startup and puts its address in 0x600. Register kicks skip the EA players' starved-ring fake (it moved the write offset onto unread output), and a read offset changed since the last pass drops the frame in progress (as Xenia) |
 
 The first four are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
 change makes other games size their heaps larger, so retest each game rather than copy it blindly. The XenonRecomp
@@ -175,6 +176,13 @@ How it was found (probes in `runtime/game/hp7/debug_probe*.cpp`, removed):
   `42:START,46:START,50-150/4:A,152-480/1:RT,155-480/6:A,160-480/9:RL`: 2 of 2 runs of 490 s with no crash or
   hang (3 autosaves, 30 fps to the end). The unpatched build crashed in the same script at 243.9 s, and at 172–184 s in
   5 more runs of the earlier script.
+- The XMA register path (§4, 2026-11-27): XMA frames decoded, 0 before. The New Game script to 175 s: 2,783 frames
+  (menus ~60–200 per 2 s, 1–4 contexts; 0 skipped, 0 starved). The combat script, 490 s: 108,865 and 121,629
+  frames in 2 runs (up to 1,300 per 2 s, 2–11 contexts, created and cleared per voice, never a hardware loop);
+  with a third run of 400 s, no crash or hang. The final mix (`NFSMW_AUDIO_DUMP`) against the old build in the same script: the front
+  left/right channels are 7–16 dB louder in the menus (20–55 s; menu music), the other channels and gameplay
+  match; the added signal is smooth (lag-1 autocorrelation 0.997), not noise. The passes take ~25 ms per 2 s
+  (`NFSMW_XMA_STATS`: `kick (… ms)`), about 1% of one core.
 
 ## 6. Open
 
@@ -183,12 +191,18 @@ recompiled `memset` (§2 patch 0019, §4). Kept from that investigation, for lat
 - Ruled out along the way: same-core concurrency (a per-processor lock for processor 4), `SB_GUEST_TSO`, the XMA
   software path, LL/SC ABA, and GPU-thread stores into Wwise's heap (none of the write-watch paths reached
   0x1AB00000–0x1C000000 in a crashing run).
-- XMA, still open: XAudio (XDK 11775) calls no `XMA*` API but `XMACreateContext`/`XMAReleaseContext`
-  (`sub_8236CF18`/`sub_8236D028`). It programs the contexts itself and writes the XMA registers after `eieio`:
-  0x601 at 0x7FEA1804 and per-context bit masks (`stwbrx`) at 0x7FEA1940 + 4·(index/32) (`sub_8236D8B0`, 0x650,
-  Xenia's kick) and 0x7FEA19C0 + 4·(index/32) (`sub_8236D740`, 0x670). These are plain memory here, so those
-  contexts never decode. Sound works for the owner, so Wwise decodes most audio in software; whether some
-  sounds are missing is open.
+
+**XMA, decoded since 2026-11-27 (§4, §5).** Left open:
+- Combat frame rate: both runs with the fix had stretches of 12–25 fps in combat (200–360 s); the old build
+  dipped to 20 fps in 1 of 2 runs. The machine was shared with other sessions (load average ~9.6 on 10 cores),
+  and the decode itself is ~1% of a core, so it is unproven; recheck on an idle machine.
+- `MmMapIoSpace` is still a stub (exits without `NFSMW_STUB_CONTINUE=1`). XAudio's context setup
+  (`sub_8236CF18`) calls it only when a flag (bit 0x4 of its voice header) is set; never seen.
+- Xenia Canary now puts `loop_subframe_end` at dword 1 bits 12–13; this runtime (from NFSMW's XMA* API
+  path, where both sides use its own layout) reads bits 14–16. DH1's XAudio has used no hardware loop so far.
+- Register 0x606 (CurrentContextIndex, 0x7FEA1818, read by `sub_823AE370`) stays 0, so XAudio never sees a
+  context as busy. Xenia rotates it; not needed so far.
+- Not checked by ear: the owner should listen to the menus and combat.
 
 Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check, the
 overlay audit, the kit/DMG/installer test, and later chapters.

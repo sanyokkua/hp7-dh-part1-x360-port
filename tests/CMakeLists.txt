@@ -93,6 +93,8 @@ sb_test(scaler_test ARGS ${RT}/gpu/renderer.cpp)
 # XGetGameRegion answers as a USA console (0xFF): DH1 picks its US English
 # text only for that (imports_unleashed.cpp is read).
 sb_test(game_region_test ARGS ${RT}/kernel/imports_unleashed.cpp)
+# Cutscene skip (game/movie_skip.h): which movies, and when a Start or Back press ends one.
+sb_test(movie_skip_test)
 # Predicated tiling drawn untiled (gpu/tile_predicate.h, header only): a draw
 # whose bin mask is only a later tile's runs in tile 0 (Half-Blood Prince's
 # right-half objects went missing); command_processor.cpp and renderer.cpp

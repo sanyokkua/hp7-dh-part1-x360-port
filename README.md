@@ -108,7 +108,6 @@ applies at once. At the bottom: **Reset page**, **Close** and **Quit Game**.
 |---|---|---|---|
 | Display | Fullscreen | On, **Off** | the whole screen without a window frame; the picture keeps its 16:9 shape |
 | | V-Sync | **On**, Off | each picture waits for the display's refresh (no tearing) |
-| | Frame Rate | Auto, **60 fps**, 30 fps | the most frames a second: 30 for less heat and power; Auto drops to 30 when the Mac is hot |
 | | Brightness | -5 to +5, **0** | lighter or darker shadows and mid-tones |
 | | Xbox 360 Display Gamma | **On**, Off | the gamma ramp the game sets for the console's TV output |
 | | HDR Output | On, **Off** | only on an HDR (EDR) screen such as a MacBook Pro's: highlights above normal white |
@@ -128,6 +127,8 @@ applies at once. At the bottom: **Reset page**, **Close** and **Quit Game**.
 | Controls | 24 rows | the keys above | two keys for each Xbox 360 control |
 | Advanced | Performance Overlay | On, **Off** | frames a second, frame, CPU and GPU time, top left |
 | | Save Bug Report | | a zip on the Desktop: recent logs, crash and hang reports, settings, a system summary and a screenshot |
+
+**Cutscenes** can be skipped: press **Start** or **Back** (Return or Esc on the keyboard) while one plays; the game moves on to what follows.
 
 The game's own **Options** (on its main and pause menus) are there as on the console.
 

@@ -281,7 +281,7 @@ logs and `NFSMW_CHECK_PRESENT_SEC` / `NFSMW_UI_KEYS` shots unless stated.
 | Pad hot-plug | OK (code) | Pads are opened/closed only on the presenter's event thread (`hid::HandleEvent` and `hid::Update` in `presenter.cpp`); the game thread reads a copy. Not exercised with a real pad |
 | Language / `ExGetXConfigSetting` | OK, feature gap | DH1 reads only 3/0x000A and 3/0x0009 (language). A temporary French answer loaded `DH1_French.pck` and `frontend~frontend_fre_fr.bin.gz`: the language would work, but there is no settings row (Settings > Game > Language is NFS's table, hidden). Owner's call |
 | Movie playback and aspect | OK after the scaler fix | VP6 decoded by the game into the 1152x720 buffer; now 16:9 |
-| Cutscene skip | Not checked | A presses every 4 s didn't skip `DLA1_0`; Start untested. No runtime skip feature in this port |
+| Cutscene skip | Port-side skip added (§9) | A, B, X, Y, Start and Back pressed through all of `DLA1_0` skipped nothing: the game has no skip for its VP6 cutscenes |
 | Pause under the settings overlay | OK | The overlay sends `XN_SYS_UI`; the game pushes its pause reason "SigninMgr::OnShowSystemUI" (`sub_8226B270`, flag `[0x823EA86C]+28`) and pops it on close. Shots 9 s apart under the menu are identical outside the panel (mean difference 0.0) |
 | Quit / exit | OK | Owner's session: Settings > Quit Game → `window closed`, `exit 0` |
 | Memory statistics | OK | Fixed earlier (§4, `MmQueryStatistics`) |
@@ -295,3 +295,64 @@ logs and `NFSMW_CHECK_PRESENT_SEC` / `NFSMW_UI_KEYS` shots unless stated.
 Backport candidates: the scaler shape (any game with a front buffer smaller than its display mode) and the region
 answer (any game that branches on `XGetGameRegion`) are runtime-wide. OotP's and HBP's 1280x736 buffers are not
 changed by the scaler rule; whether their scaler source is 1280x720 (a crop) is still to check.
+
+## 8. Settings overlay audit (2026-11-27)
+
+Every row the overlay shows, on the dev build (M1 Pro, 2560x1440 window). Rows were changed by environment variable at
+launch (title screen, `NFSMW_UI_KEYS` shots) or live through the overlay on the owner's save (the wedding tent; the game
+is paused under the menu, so shots before and after differ only by the setting; PSNR is over the strip left of the panel).
+
+| Row | How verified | Result |
+|---|---|---|
+| Fullscreen | `NFSMW_FULLSCREEN=1`: `screen 1728x1117 (fullscreen)`, swapchain 3456x2104 against 2560x1440 | works |
+| V-Sync | `NFSMW_VSYNC=0`: `present mode IMMEDIATE (V-Sync off)` against `FIFO` | works |
+| Frame Rate | `NFSMW_FRAME_RATE=30`: `[perf]` 15.0 fps in menus and levels against 30.0 at 60. The 30 setting moves the guest vblank to every other refresh and needs a frame-time hook (two world steps a frame) to keep the game's speed, as in NFS and HBP; DH1 has none | **hidden, forced to 60** (the game's own 30 pictures a second) |
+| Gameplay Frame Rate | not touched (another agent's 60 fps hook) | stays hidden |
+| Brightness | live +5: left strip mean luma 51.8 -> 74.0 (PSNR 19.7 dB); title `NFSMW_BRIGHTNESS=5`: 43.3 -> 62.6 | works |
+| Xbox 360 Display Gamma | live Off: luma 51.8 -> 55.9; title: 43.3 -> 47.2 (the ramp the game sets, 64 -> 58.3) | works |
+| HDR Output / HDR Strength | `NFSMW_HDR=1`: `swapchain: HDR (R16G16B16A16_SFLOAT, extended linear)`; the picture is unchanged where the display gives no headroom (`up to 1.00x`) | works (needs an EDR display) |
+| Anti-Aliasing | live Off: PSNR 43.4 dB against On (strip) | works |
+| Upscaling | live Bilinear: 51.6 dB against Bicubic; the log says `upscaling: bicubic, 1152x720 -> 2560x1440` | works |
+| Sharpening | live 0.3 -> 0.65: 57.0 dB; title `NFSMW_SHARPEN=0` 50.7 dB, `=1` 46.9 dB against 0.3 (monotonic) | works |
+| Anisotropic Filtering | live Auto -> Off: `[settings] anisotropic_filtering Auto -> Off`, PSNR 40.5 dB; boot log `anisotropic filtering: 4x` for Auto | works |
+| Mipmaps | live Off: PSNR 39.4 dB, On again restores | works |
+| Internal Resolution | live Auto -> 1x: `internal resolution 2x2 -> 1x1 (1280x720): 5 targets and 6 scaled textures replaced in 29.1 ms`; `NFSMW_RESOLUTION=1x` at launch likewise | works |
+| Master Volume | live 100 -> 80 %: `[audio] gain 0.6400`; `NFSMW_VOLUME=30`: gain 0.0900 | works |
+| Mute | live: `[audio] gain 0.0000 (muted)`; `NFSMW_MUTE=1` opens no device | works |
+| Mute in Background | `FocusLost` key: `gain 0.0000 (volume 100%, muted in the background)` | works |
+| Stick / Trigger Deadzone | virtual pad (`NFSMW_VIRTUAL_PAD`, goes through the device path): stick 0.05 -> game 0, 0.20 -> 4273; trigger 0.01 -> 0, 0.10 -> 21 | works (what the game's XInput read gets) |
+| Vibration | the runtime path is generic (`[input] rumble` lines with a pad); DH1's vibrator exists but no pattern was seen in earlier road-chase and sky runs (§7), so the game's own rumble is unproven | kept, unproven in play |
+| Controls (24 rows) | the key map is generic and unit tested (`key_map_test`, `key_names_test`); the overlay's key presses can't drive the game's keys (SDL state), so a live key check needs a person | kept, not run live |
+| Performance Overlay | `NFSMW_PERF_OVERLAY=1` and live: `30 fps 33.4 ms` box top left | works |
+| Save Bug Report | not run in this audit | kept |
+
+Hidden already (unchanged): Language, Smooth Motion, Cooler Colors, Shadow Resolution, Aspect Ratio, HDR Format, HDR Paper
+White, Asynchronous Shaders, Gameplay Frame Rate, the wheel page. `settings_offered_test` now lists Frame Rate too.
+Descriptions were read against DH1; none needed a change.
+
+## 9. Cutscene skip (2026-11-27)
+
+Does DH1 skip? No, as far as the port shows. Every story cutscene is a VP6 movie (`HD/*.vp6`, played by the game's
+`VideoPlayer`, 512 KB reads from disc every ~1.3 s). During all 77 s of `DLA1_0` (New Game) A, B, X, Y, Start and
+Back were pressed with the pad probe on `XamInputGetState` wrapper `sub_82278998`: the game saw each press and the movie's
+stop `sub_8225CEC8` ran only at its natural end (`lr 8226BBF8`, 143.5 s after the open at 66 s). The title's movies
+do react to buttons (`01_TO_SKULL`, `02_SKULL_LOOP`: StopMovie from `sub_82269A58`, `lr 82269ADC/82269CB0`), which is
+the game's own title menu, not a skip. Web search found no source for a skip in the Xbox 360 game. Strings: the audio
+event `Skip_Cutscene` (0x82027998, posted from the movie stop `sub_8225CEC8`) exists, and `SkipSelectStart` (0x82028438)
+is a debug flag next to `ShowPickupInformation`, probably the title's "press start"; neither is reached by a press here.
+
+Port-side skip (the movie player's own end path, nothing forced): a press of Start or Back while a story movie plays
+makes the file layer (`NtReadFile`, `kernel/imports_file.cpp`) answer the player's next read with end of file. The
+player then ends the movie as for a movie read to the end: the same `sub_8225CEC8` call (`lr 8226BBF8`), then the
+game's next step (the next movie, or the level) about 1.5-2 s after the press. Policy in `game/movie_skip.h`
+(`movie_skip_test`): not the boot logo (`E3_logo`) nor the title's `01_`..`06_` movies; a press from before the movie
+opened (the A that chose New Game) or in its first second doesn't count. `hid::SecondsSinceStartOrBack()` records Start
+or Back going down as the game sees it (the script's taps too). A toast "Press Start or Back to skip the cutscene"
+shows when a story movie opens.
+- Verified: New Game, Start at 10 s into `DLA1_0` (log `[movie] ... skipped at 10.0 s`, ended 2.3 s later) and Back at
+  6 s into `TSP1_0` (the next movie): the Seven Potters sky chase then starts with its HUD ("Look using R", "Talk"),
+  ~480 draws, 30 fps. Without a press both movies play to their end as before.
+- Not tested: the other 45 movies (same player and path), skipping on a loaded-late level, audio by ear. A Back+Start
+  chord that opens the settings during a cutscene can let Start reach the game first and skip it. The keyboard's
+  Return (Start) can't be driven by `NFSMW_UI_KEYS`, so the keyboard route is untested; it is the same pad state.
+- In-engine cutscenes: none found (`CutSceneCamera` exists in the game's strings, but the story scenes are movies).

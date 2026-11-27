@@ -32,8 +32,8 @@ The identity changed:
 The Half-Blood Prince hooks were removed. DH1 is EA Bright Light's engine, not EA UK's, so the HBP addresses
 (`GetExitCodeThread`, the present interval and scheduler, `EndTiling`) mean nothing here. What each did, and where it
 lives in the HBP repository, is in `runtime/game/hp7/README.md`. Every `runtime/game/*.h` interface answers "off" from
-`runtime/game/hp7/game_stubs.cpp`. Settings > Display > Gameplay Frame Rate is hidden (and forced to its default) until
-a DH1 frame-time hook exists.
+`runtime/game/hp7/game_stubs.cpp`. Settings > Display > Gameplay Frame Rate was hidden until DH1's own frame-time hook
+(§10, `runtime/game/hp7/frame_time.cpp`).
 
 ## 1. Disc / survey
 
@@ -172,7 +172,7 @@ How it was found (probes in `runtime/game/hp7/debug_probe*.cpp`, removed):
 - No visual glitches seen so far. Spell effects match a PS3 reference video: the pale streak and rings behind the
   reticle, the white sidecar, the clouds.
 - Settings overlay: all six pages show only rows that apply. The HBP/NFS-only rows are hidden (Language, Smooth
-  Motion, Gameplay Frame Rate, Aspect Ratio, HDR format/paper white, Async Shaders, wheel).
+  Motion, Aspect Ratio, HDR format/paper white, Async Shaders, wheel). Gameplay Frame Rate is shown since §10.
 - Release pipeline (2026-11-27):
   - `tools/make_dmg.sh` takes 59 s and makes a 12.4 MB DMG plus an 11 MB LGPL source archive.
   - `dmg_no_game_code` passes: 717 files, 261 known hashes, 1024 code windows.
@@ -253,6 +253,7 @@ the game's own picture, not a runtime bug. Evidence:
 
 Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check (§7),
 a Language row (§7), and later chapters.
+Not done yet: a Language row (§7), and later chapters. The 60 fps option: §10.
 
 ## 7. Pitfall audit (2026-11-27)
 
@@ -274,7 +275,7 @@ logs and `NFSMW_CHECK_PRESENT_SEC` / `NFSMW_UI_KEYS` shots unless stated.
 | Wait order (HBP dispatcher) | OK | `kernel/wait_queue.h` from the fork; no boot or load stall |
 | Texture invalidation / movies | OK | SpeedBreaker invalidates by write watch, not a sampled hash; the 77.54 s `DLA1_0.vp6` ran from 64.8 s to the next open 77.6 s later (owner's log: 82.8 → 160.4 s) |
 | `SB_GUEST_TSO` | OK | On by default in the dev build and in the kit (`recomp/CMakeLists.txt`, `tools/kit.py` force-include). No one-frame glitch to A/B against |
-| Game speed at 30 fps | OK | `[perf]` 30.0 fps (worst 33.5 ms) in gameplay; movies take their own length (`E3_logo` 16.0 s); macXenos also runs 30 fps. No world-step hook (no 60 fps option yet) |
+| Game speed at 30 fps | OK | `[perf]` 30.0 fps (worst 33.5 ms) in gameplay; movies take their own length (`E3_logo` 16.0 s); macXenos also runs 30 fps. 60 fps option and world stats since §10 |
 | Frame pacing, vblank | OK | `[vblank] free-running every 16.667 ms`; hitches only from pipeline compiles (fixed separately) and GPU contention (`throttle` waits) |
 | Display gamma | OK | `display gamma ramp #1 from the game`; Xbox 360 Display Gamma on applies it (64→58.3, 128→126.6) |
 | Rumble (Xenia: "vibrates uncontrollably") | Not reproduced | DH1's vibration path (XInputSetState wrapper `sub_822789A8` ← vibrator vtable `0x8207F7FC` slot 0 `sub_823510C8` ← `SetVibration` `sub_82350BE8` ← pattern player `sub_82350F48`) was probed: the vibrator exists for pad 0, the player runs ~170 times a second, and in 240 s of road chase with 31 deaths and checkpoint reloads no pattern was queued and `XamInputSetState` was never called. The only profile setting read is 0x10040002 (Y inversion), so vibration isn't gated by the profile. Safe either way: each request rumbles at most 5 s (SDL duration) unless the game sends it again, and stops on suspend, exit and Vibration off |
@@ -356,3 +357,44 @@ shows when a story movie opens.
   chord that opens the settings during a cutscene can let Start reach the game first and skip it. The keyboard's
   Return (Start) can't be driven by `NFSMW_UI_KEYS`, so the keyboard route is untested; it is the same pad state.
 - In-engine cutscenes: none found (`CutSceneCamera` exists in the game's strings, but the story scenes are movies).
+## 10. 60 fps (2026-11-27)
+
+The owner saw 30 fps in gameplay with Settings > Display > Frame Rate at 60 (that row is the guest vblank's rate, not
+the game's). Settings > Display > Gameplay Frame Rate (30 or 60) now works for DH1: `runtime/game/hp7/frame_time.cpp`,
+its rule in `frame_time_rule.h`, `tests/hp7_frame_time_test.cpp`.
+
+How DH1 holds 30 (found by disassembly and probes; EA Bright Light's engine, XDK 11775 D3D):
+
+| What | Address | Evidence |
+|---|---|---|
+| D3D `SetRenderState_PresentInterval` | `sub_82280BD0` (`stw r4,13808(r3)`) | The game calls it once per device, at creation (`sub_820DE618`, 0x820DE7D4) with TWO. Later calls with 0 and 0x80000000 go to other state blocks; the device keeps 2 |
+| D3D `SynchronizeToPresentationInterval` | `sub_822857D8` → `sub_822853B0(device, 0)` | The game's present (`sub_820DBE88`, 0x820DBF9C) calls it every frame before `Swap` (`sub_822857E0`). `sub_822853B0` packs the interval (device +13808: 0/1 → 1, 2 → 2, 4 → 3) into bits 8–11 of a command-processor interrupt; a probe saw `0x208` (interval 2) every frame |
+| D3D's flip handler | `sub_82285158` (the CP interrupt), vblank handler `sub_82285038` (`VdSetGraphicsInterruptCallback` → `sub_8228A938`) | A queued frame shows at vblank count (+16760) ≥ last flip (+16768) + interval. That is the 30 fps lock, in menus, levels and movies alike. Not a 1/30 timestep, not a performance-counter limiter |
+| Game time | clock update `sub_821504A8` (stopwatch `sub_820FE538` on the timebase); real-time clock 0x824A9A10 (main loop `sub_8226F7F8`, 0x82270074) and game clock 0x824A9A60 (`sub_82268C50`) | dt (+72, s) is the measured gap since the last frame. Probes: both clocks add 2.000 s per 2.000 s wall at 30 and at 60 fps; 0 while paused (menus, loading) |
+| VP6 movie player's frame | `sub_8225D190` (player `[0x823E7FCC]`; +496 open stream, +644 frames decoded) | One movie frame per game frame, no clock: `DLA1_0.vp6` (77.5 s) took 77.6 s at 30 and **40.2 s** at 60 before the movie rule |
+
+The hook: in `sub_822853B0` the device's TWO is swapped for ONE while Gameplay Frame Rate is 60 and no VP6 movie
+frame came in the last 250 ms, then put back (the device state stays the game's). At Frame Rate 30 (a guest vblank
+every other refresh) the packet always gets ONE: TWO there showed 15 fps (below). Nothing else changes: no dt scaling,
+no world-step change. The `[perf]` "world" counts game-clock updates: "without a step" = dt 0 (paused), "with 2+" = dt ≥
+25 ms (two vblanks or more). `game::LastMovieFrameNs` now reports the VP6 player's frames.
+
+Measured (M1 Pro, load average 7–17 from other agents' game instances; numbers per 120 frames):
+
+| Run | fps | World | Game speed |
+|---|---|---|---|
+| Owner's save (Burrow wedding), 30 | 30.0 (worst 33.5 ms) | 120 frames, 0 without a step, 120 with 2+ | game clock +2000 ms per 2000 ms wall |
+| Same, 60, with timing probes | 31–39 (worst 30–50 ms): CPU-bound, see below | 120 frames, 0 without a step, 62–113 with 2+ | +2000–2031 ms per 2000–2030 ms wall |
+| Same, 60, final build | 40.9–43.3 (worst 33.5 ms) | 120 frames, 0 without a step, 26–47 with 2+ | |
+| New Game menus, 60 (no movie) | 58.0–58.1 | paused (120 without a step) | |
+| New Game, movies at 60 | 30.0 while a VP6 plays (logos, menu clouds, `DLA1_0`, `TSP1_0`) | | `DLA1_0.vp6` 77.6 s (30) / 77.6 s (60) |
+| Sky chase, 60 | 19–24 (CPU-bound under that load) | all with 2+ | |
+| Owner's save, Frame Rate 30, old build (no hook) | **15.0** (worst 66.8 ms) | | |
+| Same, this build | 30.0 (worst 33.5 ms) | 120 frames, 117–120 with 2+ | |
+
+Why 60 isn't reached in gameplay on the loaded machine: the main thread waits at the end of each frame
+(`sub_82144CC8`, 0x8226B138) for a worker (`sub_82144DA8`) whose scene pass `sub_820C2010` takes 8–10 ms (21 ms under
+heavier load), twice a frame; with `sub_8211D1E0` (~4.5 ms) a gameplay frame costs 23–28 ms. That is recompiled code
+on the CPU, not pacing; recheck on an idle machine. Below 60 the frames alternate between one and two vblanks
+(uneven, though the speed is right). Not checked: whether anything in the game counts frames instead
+of time (camera smoothing, particles, input repeat); the owner should play at 60 and compare.

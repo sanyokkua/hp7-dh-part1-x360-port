@@ -5,8 +5,8 @@
 // forced to their defaults, Off and 1x, whatever settings.toml or the
 // environment hold; the stored values are kept and saved as they were. Harry
 // Potter's settings audit took out Aspect Ratio, HDR Format, HDR Paper White
-// and Asynchronous Shaders the same way, and Gameplay Frame Rate is hidden
-// until a Deathly Hallows - Part 1 frame-time hook exists, and every row the menu shows ends
+// and Asynchronous Shaders the same way; Gameplay Frame Rate is offered (the
+// Deathly Hallows - Part 1 frame-time hook), and every row the menu shows ends
 // its description with when it applies. The
 // arguments: a scratch folder (settings.toml is written there), then
 // renderer.cpp, presenter.cpp and system_info.cpp, read to check that the
@@ -97,16 +97,23 @@ int main(int argc, char** argv)
     // Harry Potter's settings audit (docs/PORTING.md) took out three more:
     // Aspect Ratio (no view hooks: both choices showed 16:9 with bars), HDR
     // Format and HDR Paper White (a Mac uses Extended Linear), Asynchronous
-    // Shaders (no draw skipped either way; stays On), and Gameplay Frame
-    // Rate (no frame-time hook in this game yet), and Frame Rate (30 halves
-    // the game's own 30 to 15 fps: no hook gives it two world steps a
-    // frame, as in Need for Speed). Only these are
+    // Shaders (no draw skipped either way; stays On), and Frame Rate (kept at
+    // 60: Gameplay Frame Rate needs it). Only these are
     // forced (the other hidden rows, the window's size and the wheel's
-    // calibration, are this build's own state).
+    // calibration, are this build's own state). Gameplay Frame Rate is
+    // offered since DH1's frame-time hook (game/hp7/frame_time.cpp).
     auto offeredOut = [](Id id) {
         return id == Id::CoolerColors || id == Id::ShadowResolution || id == Id::AspectRatio || id == Id::HdrFormat ||
-            id == Id::HdrPaperWhite || id == Id::AsyncShaders || id == Id::GameplayFrameRate || id == Id::FrameRate;
+            id == Id::HdrPaperWhite || id == Id::AsyncShaders || id == Id::FrameRate;
     };
+    {
+        const settings::Option* gameplay = nullptr;
+        for (const settings::Option& o : settings::Options())
+            if (o.id == Id::GameplayFrameRate)
+                gameplay = &o;
+        CHECK(gameplay && !gameplay->hidden && !gameplay->forced, "Gameplay Frame Rate is offered");
+        CHECK(settings::DefaultValue(Id::GameplayFrameRate) == 30, "Gameplay Frame Rate's default is the game's 30");
+    }
     for (const settings::Option& o : settings::Options())
     {
         if (offeredOut(o.id))

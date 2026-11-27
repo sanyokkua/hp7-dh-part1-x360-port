@@ -43,7 +43,7 @@ namespace settings
         Fullscreen,
         VSync,
         FrameRate,
-        GameplayFrameRate,  // the game's levels: 30 (the game's own) or 60 (needs a frame-time hook: game/hp7/README.md)
+        GameplayFrameRate,  // 30 (the game's own) or 60 (game/hp7/frame_time.cpp)
         SmoothMotion,  // HFR (game/hfr.h): shown where the display can show it (video::HfrOffered)
         PresentScale,  // shown on iOS only
         AntiAliasing,
@@ -160,9 +160,9 @@ namespace settings
     // Frame Rate: 60, 30, or Auto (video/frame_rate.h: 60, or 30 while the
     // device is hot or can't hold 60).
     constexpr int32_t kFrameRateAuto = 0;
-    // Gameplay Frame Rate: the pictures a second the game draws in its levels
-    // and in-engine cutscenes, 30 (as on the Xbox 360) or 60. Its world keeps
-    // its own fixed step either way (a frame-time hook, game/hp7/README.md).
+    // Gameplay Frame Rate: the frames a second the game draws, 30 (as on the
+    // Xbox 360) or 60. Its world takes each frame's measured time either way
+    // (game/hp7/frame_time.cpp).
     constexpr int32_t kGameplayFrameRateDefault = 30;
     // Internal resolution: the multiple of 720p it renders at, in half steps
     // (2: 1x, 3: 1.5x = 1080p, 4: 2x, 6: 3x; only the tokens "1x", "1.5x"...

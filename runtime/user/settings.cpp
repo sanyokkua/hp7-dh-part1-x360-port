@@ -85,9 +85,10 @@ namespace settings
             { 30, "30", "30 fps" },
         };
 
-        // Gameplay Frame Rate: 30 is the game's own (two vblanks a picture in
-        // its levels), 60 one. Its world steps 20 times a second either way
-        // and the pictures are drawn between the steps (needs a frame-time hook: game/hp7/README.md).
+        // Gameplay Frame Rate: 30 is the game's own (D3D present interval TWO:
+        // two vblanks a frame, everywhere), 60 one. The game takes each
+        // frame's measured time, so its speed stays the same
+        // (game/hp7/frame_time.cpp).
         constexpr EnumEntry kGameplayFrameRateEntries[] = {
             { 30, "30", "30 fps (original)" },
             { 60, "60", "60 fps" },
@@ -150,17 +151,12 @@ namespace settings
         // stays On, the runtime's default. Off waits for every pipeline in
         // full: 9 s at the road chase's first frame on a cold cache.
         constexpr bool kAsyncShadersHidden = true;
-        // Gameplay Frame Rate: it needs a frame-time hook (the 30 -> 60 step
-        // of the game's levels, by guest address). Deathly Hallows - Part 1
-        // has none yet (game/hp7/README.md describes the Half-Blood Prince's),
-        // so the row is hidden and the game keeps its own 30.
-        constexpr bool kGameplayFrameRateHidden = true;
-        // Frame Rate: 30 moves the guest vblank to every other refresh and
-        // relies on a frame-time hook to give the world two steps a frame
-        // (the Need for Speed and Half-Blood Prince hooks). DH1 has none, so
-        // 30 showed 15 fps in the menus and the levels (measured: [perf]
-        // 15.0 fps against 30.0 at 60; docs/PORTING.md). It stays at 60,
-        // which is the game's own 30 pictures a second (two vblanks each).
+        // Gameplay Frame Rate: shown, with Deathly Hallows - Part 1's
+        // frame-time hook (game/hp7/frame_time.cpp: the game's present
+        // interval TWO becomes ONE; the game times its world by the clock).
+        constexpr bool kGameplayFrameRateHidden = false;
+        // Frame Rate (the present rate) stays at 60: Gameplay Frame Rate needs it,
+        // and 30 would only halve what the game shows (docs/PORTING.md §10).
         constexpr bool kFrameRateHidden = true;
 
         // HDR Output: on a Mac (EDR, or HDR10) and on Linux, SteamOS and
@@ -322,7 +318,7 @@ namespace settings
             { .id = Id::GameplayFrameRate, .category = Category::Display, .type = Type::Enum, .apply = Apply::Live, .hidden = kGameplayFrameRateHidden,
               .forced = kGameplayFrameRateHidden,
               .table = "video", .key = "gameplay_frame_rate", .label = "Gameplay Frame Rate",
-              .description = "Frames a second where the Xbox 360 drew 30 (levels, in-engine cutscenes, the main menu): 30 as on the console, or 60 for smoother motion (the game keeps its speed). Movies are unchanged. Needs Frame Rate at 60. Applies immediately.",
+              .description = "Frames a second in the levels and menus, which the Xbox 360 held to 30: 30 as on the console, or 60 for smoother motion. The game times its world by the clock, so it keeps its speed. Movies (the cutscenes and the menus' backgrounds) stay at 30. Needs Frame Rate at 60. Applies immediately.",
               .env = "NFSMW_GAMEPLAY_FPS", .defaultValue = kGameplayFrameRateDefault, .entries = kGameplayFrameRateEntries },
             // HFR (game/hfr.h): pictures between the 60 steps. At launch: the
             // game's command buffers are sized for it when its device is made.

@@ -90,10 +90,47 @@ X=tools/XenonRecomp; clang++ -std=c++20 -O2 -include cstdlib -I$X/XenonUtils -I$
   XenonRecomp patch **0017** adds them.
 - `leaf_switch_bounds.py` found 11 leaf functions with jump tables. It cleared the 195 "switch case outside its
   function" and 48 "branch to a non-function start" FATALs.
+- The generated C did not compile at first: `sub_8232FAB0` ends a `bdz` chain in tail-branch stubs after the
+  function, and `bdz` always printed a `goto` to a label the function doesn't have. XenonRecomp patch **0018**
+  turns CTR branches (`bdz`, `bdnz`, `bdzf`, `bdnzf`, `bdnzt`) to an address outside the function into a
+  conditional tail call.
+- Result: 0 FATAL, 0 `// ERROR`, 57 files, 78 MB. The full build takes 32 s wall time (271 s CPU) on an M1 Pro
+  with 10 cores. `ctest`: 84 of 84 pass.
 
 ## 3. Boot / hooks
 
+No game hooks are needed to boot. The XAPI GetExitCodeThread that OotP and HBP needed isn't linked: the 4 callers
+of `ObReferenceObjectByHandle` are Set/GetThreadPriority and affinity. Three runtime bugs stopped the boot, all
+in generic kernel code (§4). It boots to the logos, the autosave notice and the title at 30 fps, and from New
+Game through the difficulty menu, loading, the Malfoy Manor cutscene and the Seven Potters sky chase.
+
+How they were found:
+- Temporary `PPC_FUNC` probes in `runtime/game/hp7/debug_probe*.cpp`, never committed.
+- An xref helper: the `.pdata` function containing an address, and its `bl` callers.
+- A probe generator that hooks every direct callee of a function and logs the ones returning something other
+  than 1.
+- `NFSMW_TRACE=1`.
+
+Game facts:
+- Fatal halt: `sub_8226F758`, which loops on `Sleep(1)`. Out of memory: `sub_820FA1D0` →
+  "Out of Memory by %s heap %d size %d".
+- Heap manager: 0x82455DB0. Heap objects are at `+8+4*index` (+0xC size, +0x10 base, +0x14 used).
+- Heaps: 0 is virtual, the remainder; 1 is the 288 MB physical arena; 5 is 64 MB; 9 is Wwise's, physical.
+- Wwise sound-engine init: `sub_822B4D38`, from `sub_8213F2D8`. Its worker thread is `sub_822C7DD0`, started by
+  `sub_822C8038` through the thread wrapper `sub_822C3138`: CreateThread suspended, XSetThreadProcessor,
+  SetThreadPriority, ResumeThread.
+
 ## 4. Fixes
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Bus error at guest 0x4C on Game_Load, 1.8 s in | XAPI ResumeThread returns the previous suspend count, which `NtResumeThread` never wrote. Stack garbage (-1) made the thread wrapper close Wwise's worker as "not resumed", the sound-engine init failed (AK_Fail = 2) and was torn down, and a loader used its freed singleton (0x824F5860) | `NtSuspendThread`/`NtResumeThread` write the previous count |
+| No frame: the main thread waits forever in the sound engine | Wwise's thread waits (wait-any) on an XNotify listener and two events; the listener wasn't waitable (STATUS_INVALID_HANDLE) and the thread spun | `XamListener` is a `Waitable`, signalled while notifications are queued (as Xenia). A wait on a non-waitable handle is logged once |
+| Loading stops in the game's halt, "Out of Memory … heap 0" | The game sizes its last heap (0) from `MmQueryStatistics`. The runtime's 64 MB physical heap counted as the title's, so heap 0 got 21.75 MB | Available = 512 MB less the kernel's 0x300 pages and the title's own (as Xenia); the runtime's heap is left out |
+| (stub) | `KeInitializeDpc` was unimplemented (2 calls at boot) | Fills in the KDPC (type 19, routine, context) |
+
+All four are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
+change makes other games size their heaps larger, so retest each game rather than copy it blindly.
 
 ## 5. Verified
 

@@ -9,6 +9,7 @@
 #include <cpu/ppc_context.h>
 #include <cpu/guest_thread.h>
 #include <cpu/guest_time.h>
+#include <region/region.h>
 #include "dispatcher.h"
 #include "critical_section.h"
 #include "function.h"
@@ -31,9 +32,15 @@
 #endif
 
 
+// The console's game region, as a console of the running release's region
+// answers (region/region.h). A USA console says XC_GAME_REGION_NA_ALL (0xFF).
+// "All regions" (0x03FF, from Unleashed) is no console's answer, and games
+// branch on it: Deathly Hallows - Part 1 picks US English text
+// (frontend_eng_us) only for exactly 0xFF and British English (eng_gb)
+// otherwise. The PAL (Spanish) NFS release keeps the old answer (untested).
 uint32_t XGetGameRegion()
 {
-    return 0x03FF; // all regions
+    return region::IsPalEs() ? 0x03FF : 0x00FF;
 }
 
 uint32_t XamUserGetSigninState(uint32_t userIndex)

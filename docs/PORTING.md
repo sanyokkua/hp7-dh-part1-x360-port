@@ -135,6 +135,8 @@ Game facts:
 | (stub) | `KeInitializeDpc` was unimplemented (2 calls at boot) | Fills in the KDPC (type 19, routine, context) |
 | Every save load failed: "Load Failed. The save file appears to be damaged" at Continue, and after a checkpoint restart (Mission Failed) the game froze on one frame with no sound | `XamContentGetCreator` returned 0 and ignored its XOVERLAPPED. The save loader (`sub_8215A1C0`: XamContentCreateEx, open `save:\auto.sav`, GetCreator, read 812 then 19548 bytes) asks with an overlapped and takes any return but ERROR_IO_PENDING (997) as a failure, so it closed the file unread. The save files were fine | `XamContentGetCreator` and `XamContentGetDeviceState` complete the overlapped and return ERROR_IO_PENDING (as Xenia); `xam_overlapped_test` checks every Xam* export with an overlapped |
 | Crash (or a hang in `sub_822C05E0`) in Wwise's audio or bank thread after 3–4 minutes of combat in the sky chase | The recompiled `memset` left the last 1–2 bytes unset when its length ended in 2 or 3 bytes past a word (§2, patch 0019). Wwise's random-container info (`sub_82318CC0`: two bit arrays of `(n+7)/8` bytes in one block, cleared by one `memset`) kept stale "blocked" bits in its second array. Picks then ran past the playlist (`sub_822F5590`: an index of 9 in a 4-item container, already in the menus at 37 s) and set bits past the block: Wwise's TLSF headers and small objects in pool 4 (heap 9) were overwritten, and the audio thread later called through a broken object | XenonRecomp: `bdzlr`/`bdnzlr` don't end a function |
+| The picture 10% too narrow, with side bars (menus, levels, the 1280x720 VP6 cutscenes) | DH1 renders a 1152x720 front buffer and sets the console's scaler to stretch it to 1280x720 (`VdInitializeScalerCommandBuffer`: source 0x048002D0, output 0x050002D0). The presenter showed the buffer at its own 1.6:1 | The scaler's source and output sizes are kept; a front buffer of exactly the source's size is shown at the output's shape (`gpu/scaler.h`, `scaler_test`). Other buffers keep their own shape (OotP's 1280x736 unchanged) |
+| British English text on the USA disc (`frontend~frontend_eng_gb.bin.gz`) | `XGetGameRegion` answered 0x03FF ("all regions", from Unleashed). DH1 takes US English (`eng_us`) only for exactly 0xFF (`XC_GAME_REGION_NA_ALL`, `sub_8226F378`/`sub_8226F4D0`), British otherwise | The USA release answers 0xFF, as a US console (`game_region_test`); the game opens `frontend~frontend_eng_us.bin.gz` and the road-chase save still loads |
 | 8–14 fps for ~10 s entering the road chase: one 9.3 s frame, then 0.3–4.5 s ones, all "pipeline" waits | For 2 s after a loading screen (a frame of under 64 draws) the command processor waited in full for each new pipeline. Each draw waited before the next queued its own, so the 3 workers compiled one at a time; cold on MoltenVK a pipeline takes 100–600 ms (69 at the road chase's first frame). Not the cache: `pipelines.bin` is saved every 10 s and at exit, and a second visit compiles in ~1 ms (MoltenVK cache plus macOS's Metal cache, which is per executable path) | That window gets a budget, 50 ms a frame and 100 ms in all (`gpu/pipeline_wait_budget.h`, `NFSMW_PIPELINE_LOAD_WAIT_US`); the rest queue at once and their draws are skipped until ready. Sky chase entry, cold: worst pipeline wait 1521 ms (frames of 1667, 667, 283 ms) → 51 ms, then ~4 s of some draws skipped at a steady frame rate. 6 workers or `MVK_CONFIG_SHOULD_MAXIMIZE_CONCURRENT_COMPILATION` didn't shorten that (Metal's compiler is the limit), so the thread count stays |
 | XMA voices silent (menu music; in combat up to 11 voices at once): 0 XMA frames decoded | XAudio (XDK 11775) programs its XMA contexts itself: a 96-byte shadow per context, copied into the 64-byte hardware context, then a `stwbrx` of the context's bit to the kick register (0x650 at 0x7FEA1940 + 4·(index/32), `sub_8236D8B0`); a read-back pass (`sub_8236D740`, between 0x601 = 2 and 3 at 0x7FEA1804) copies dwords 0–3 back and locks (0x690, 0x7FEA1A40); a new voice clears (0x6A0, 0x7FEA1A80, `sub_8236CF18`). It gets the context index from the context array's physical address in register 0x600 (0x7FEA1800, `sub_8236CEB8`, `lwbrx`). All of this was plain memory: nothing decoded, and 0x600 read 0 | The recompiled code's MMIO stores (`PPC_MM_STORE_U32`, a store before `eieio`) go to `XmaWriteRegister` for 0x7FEA0000–0x7FEAFFFF (`runtime/cpu/guest_mmio.h`, force-included; `apu/xma_registers.h`): a kick runs one decode pass as `XMAEnableContext` does, a clear is Xenia's `Clear`, a lock needs nothing (passes are synchronous). `XmaInit` makes the context array at startup and puts its address in 0x600. Register kicks skip the EA players' starved-ring fake (it moved the write offset onto unread output), and a read offset changed since the last pass drops the frame in progress (as Xenia) |
 
@@ -227,5 +229,47 @@ recompiled `memset` (§2 patch 0019, §4). Kept from that investigation, for lat
   sky's textures sets either. The 16x anisotropy default sharpens distant textures beyond the console's.
 - Sky scan: no other glitch seen; the light glow behind Hagrid's arm is in Xenia's screenshot too.
 
-Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check, the
-overlay audit, the kit/DMG/installer test, and later chapters.
+Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check (§7),
+a Language row (§7), and later chapters.
+
+## 7. Pitfall audit (2026-11-27)
+
+Every pitfall and feature from `PORTING_DOCS/` (process, platform-xbox360 §7, the OotP/HBP engine notes, overlay-menu)
+and the port-debugging lessons, checked in DH1 with scripted runs on the dev build (M1 Pro, other game instances
+running: GPU contention). Runs: a New Game to the sky chase with combat (245 s), Continue from the road-chase save
+(200–240 s, three times), boots in French and US English, overlay open/close in gameplay. Evidence is from those
+logs and `NFSMW_CHECK_PRESENT_SEC` / `NFSMW_UI_KEYS` shots unless stated.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Front buffer size, side bars, aspect | **Problem, fixed** | 1152x720 front buffer, scaler to 1280x720; shown 1.6:1 with 128-px bars at 2560x1440. Now 16:9 full width (§4) |
+| Game region / English variant | **Problem, fixed** | eng_gb text on the USA disc from `XGetGameRegion` 0x03FF; now eng_us (§4) |
+| Per-tile predicate (`NFSMW_LOG_PREDICATE`) | Not applicable | Logging ported from the NFS repos (`NFSMW_TILE_PREDICATE=0` too). Every predicated packet in 6600 frames: mask and select 0xFFFFFFFF, 0 skipped, 0 "tile": DH1 doesn't tile |
+| EndTiling guard (HBP) | Not applicable | No tiling (above). No bus error at guest 0x24 in any run, nor after the owner's 9.3 s pipeline stall |
+| Rect lists, drawn clears | OK | `draw clear at base 0 (pitch 600, msaa 2) also clears the colour target at pitch 1200`, same for depth at 1216: the propagation runs (2x MSAA scene). No slanted band, no bloom build-up in 200 s of sky chase |
+| Write-watch glitches (`NFSMW_GLITCH_WATCH`) | OK | 3–4 hits per run, all at 52–63 s (logo/skull movie cuts, the load): none in gameplay |
+| Edge snap (1-px top/left line above 1x) | OK | At 2x, black logo frames: row 0 and column 0 read 0, as the interior. The skull movie's brighter row 0 is the movie's own (VP6 texture stretched) |
+| Wait order (HBP dispatcher) | OK | `kernel/wait_queue.h` from the fork; no boot or load stall |
+| Texture invalidation / movies | OK | SpeedBreaker invalidates by write watch, not a sampled hash; the 77.54 s `DLA1_0.vp6` ran from 64.8 s to the next open 77.6 s later (owner's log: 82.8 → 160.4 s) |
+| `SB_GUEST_TSO` | OK | On by default in the dev build and in the kit (`recomp/CMakeLists.txt`, `tools/kit.py` force-include). No one-frame glitch to A/B against |
+| Game speed at 30 fps | OK | `[perf]` 30.0 fps (worst 33.5 ms) in gameplay; movies take their own length (`E3_logo` 16.0 s); macXenos also runs 30 fps. No world-step hook (no 60 fps option yet) |
+| Frame pacing, vblank | OK | `[vblank] free-running every 16.667 ms`; hitches only from pipeline compiles (fixed separately) and GPU contention (`throttle` waits) |
+| Display gamma | OK | `display gamma ramp #1 from the game`; Xbox 360 Display Gamma on applies it (64→58.3, 128→126.6) |
+| Rumble (Xenia: "vibrates uncontrollably") | Not reproduced | DH1's vibration path (XInputSetState wrapper `sub_822789A8` ← vibrator vtable `0x8207F7FC` slot 0 `sub_823510C8` ← `SetVibration` `sub_82350BE8` ← pattern player `sub_82350F48`) was probed: the vibrator exists for pad 0, the player runs ~170 times a second, and in 240 s of road chase with 31 deaths and checkpoint reloads no pattern was queued and `XamInputSetState` was never called. The only profile setting read is 0x10040002 (Y inversion), so vibration isn't gated by the profile. Safe either way: each request rumbles at most 5 s (SDL duration) unless the game sends it again, and stops on suspend, exit and Vibration off |
+| Pad hot-plug | OK (code) | Pads are opened/closed only on the presenter's event thread (`hid::HandleEvent` and `hid::Update` in `presenter.cpp`); the game thread reads a copy. Not exercised with a real pad |
+| Language / `ExGetXConfigSetting` | OK, feature gap | DH1 reads only 3/0x000A and 3/0x0009 (language). A temporary French answer loaded `DH1_French.pck` and `frontend~frontend_fre_fr.bin.gz`: the language would work, but there is no settings row (Settings > Game > Language is NFS's table, hidden). Owner's call |
+| Movie playback and aspect | OK after the scaler fix | VP6 decoded by the game into the 1152x720 buffer; now 16:9 |
+| Cutscene skip | Not checked | A presses every 4 s didn't skip `DLA1_0`; Start untested. No runtime skip feature in this port |
+| Pause under the settings overlay | OK | The overlay sends `XN_SYS_UI`; the game pushes its pause reason "SigninMgr::OnShowSystemUI" (`sub_8226B270`, flag `[0x823EA86C]+28`) and pops it on close. Shots 9 s apart under the menu are identical outside the panel (mean difference 0.0) |
+| Quit / exit | OK | Owner's session: Settings > Quit Game → `window closed`, `exit 0` |
+| Memory statistics | OK | Fixed earlier (§4, `MmQueryStatistics`) |
+| Thread priorities / affinity | OK | `KeSetAffinityThread` sets the PCR processor (Wwise's worker uses `XSetThreadProcessor`); priorities are no-ops, as in every SpeedBreaker port |
+| Timers, sleep precision | OK | No `NtSetTimerEx` with an APC routine in any run; `KeDelayExecutionThread` sleeps to a deadline |
+| File name case | OK | The only misses are `frontend~frontendlocation_<lang>_anim.bin` (root and `HD\`), which no disc folder has in any case |
+| Import stubs | OK | No stub hit logged in any run (`NFSMW_STUB_CONTINUE=1`) |
+| Save / Continue | OK | The road-chase save loads with Continue (also with the eng_us text), checkpoint restarts reload `auto.sav` |
+| Long-session stability | OK | §5's two 490 s combat runs; the owner's 393 s session; these runs 200–245 s each, no crash or hang |
+
+Backport candidates: the scaler shape (any game with a front buffer smaller than its display mode) and the region
+answer (any game that branches on `XGetGameRegion`) are runtime-wide. OotP's and HBP's 1280x736 buffers are not
+changed by the scaler rule; whether their scaler source is 1280x720 (a crop) is still to check.

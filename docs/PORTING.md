@@ -5,7 +5,7 @@ Harry Potter and the Deathly Hallows – Part 1 (Xbox 360, USA) on the SpeedBrea
 ## 0. Import
 
 Forked 2026-11-27 from `hp6-hbp-x360-port` (Harry Potter and the Half-Blood Prince, Xbox 360) at commit `5264234`, by
-`git archive` into a new folder, with fresh history (first commit `c42b447`). The Half-Blood Prince log (that repository's
+`git archive` into a new folder, with fresh history (first commit `2efdd7f`). The Half-Blood Prince log (that repository's
 `docs/PORTING.md`) explains the runtime pieces this port reuses.
 
 The identity changed:

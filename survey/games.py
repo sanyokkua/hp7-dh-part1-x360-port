@@ -187,6 +187,22 @@ GAMES = {
             0x82524DD8: 0x8,
         },
     ),
+    # Harry Potter and the Deathly Hallows - Part 1 (Xbox 360, USA; title 454108F9),
+    # default.xex SHA-256 6501874d... (EA Bright Light engine, VS2010, XDK 11775).
+    # Sections from game-hp7/survey/xexsurvey.txt.
+    'hp7': dict(
+        config='config/hp7/hp7.toml',
+        switch_tables='config/hp7/switch_tables.toml',
+        switch_tables_inline='config/hp7/switch_tables_inline.toml',
+        survey='game-hp7/survey',
+        ppc='ppc-hp7',
+        text=(0x820C0000, 0x823B4244),
+        pdata=(0x820A3A00, 0x820B5008),
+        data=[(0x82000400, 0x820A38AC), (0x823C0000, 0x825612D8)],
+        drop=set(),
+        add=[],
+        manual_bounds={},
+    ),
 }
 
 NAME = os.environ.get('SB_GAME', 'mw')

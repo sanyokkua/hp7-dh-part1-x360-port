@@ -229,6 +229,27 @@ recompiled `memset` (§2 patch 0019, §4). Kept from that investigation, for lat
   sky's textures sets either. The 16x anisotropy default sharpens distant textures beyond the console's.
 - Sky scan: no other glitch seen; the light glow behind Hagrid's arm is in Xenia's screenshot too.
 
+**Overexposure report (2026-11-27)**, the wedding (Xenophilius Lovegood's white robe, the tent, Harry's glasses):
+the game's own picture, not a runtime bug. Evidence:
+- The SDR tone matches Xenia's. The owner's recording at the sky chase's "Look using" against the Xenia Canary report's
+  screenshot of the same moment (xenia-canary/game-compatibility#518), luma percentiles: median 42 vs 48, p90 173 vs
+  184, p99 248 vs 254 (ours is slightly darker). The wedding at mid distance looks as on PS3 (portforward.com's Level 2
+  walkthrough capture of "the man in white"): a white robe with its pattern. No close-up reference was found (YouTube
+  answers scripted fetches with a bot check).
+- DH1 uses none of the runtime's paths that can brighten: every colour target is `k_8_8_8_8` (no 7e3, 16-bit float,
+  `8_8_8_8_GAMMA` or 16_16 fixed-range targets), no texture fetch constant has a sign field (gamma) or `exp_adjust`,
+  and every resolve is `k_8_8_8_8` with exp bias 0 (temporary `LogOnce` probes in `renderer.cpp`, two runs from the
+  owner's wedding save: boot, menus, loading and the wedding's opening shots; probes removed). The game's display gamma
+  ramp is close to identity and darkens slightly (64→58.3, 128→126.6, 255→254.3); the game's own Brightness slider
+  was at its left end in the owner's session and doesn't write a new ramp.
+- The blown-out close-ups are the game's dialogue lighting on a near-white robe with the camera almost inside it.
+  They are SDR: the owner had HDR Output on from 624.7 to 734.2 s of the log (recording time ≈ log − 3.5 s); the
+  frames with the most clipped pixels (10% of the frame ≥ 250 at 742 s) come after it was turned off.
+- HDR Output (EDR, Strength 2x) works as designed: an SDR value v gains (peak − 1)·v⁸, so 200/255 gains 2%, 230 gains
+  19%, 240 gains 38% and 255 doubles when small (glints, the glasses); in a large near-white area the local limiter
+  holds the added light to 0.1 of SDR white (+10–13%). It does make the robe glow more on an EDR screen, as any
+  SDR-to-HDR expansion would; turn HDR Output off for the console look.
+
 Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check (§7),
 a Language row (§7), and later chapters.
 

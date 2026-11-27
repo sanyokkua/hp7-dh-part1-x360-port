@@ -146,8 +146,9 @@ namespace settings
         constexpr bool kAspectHidden = true;
         constexpr bool kHdrEncodingHidden = true;
         // Asynchronous Shaders: no draw was ever skipped in the measured
-        // play, On or Off (pipelines are built behind loading screens, where
-        // it waits for them either way): it stays On, the runtime's default.
+        // play, On or Off (pipelines are built behind loading screens): it
+        // stays On, the runtime's default. Off waits for every pipeline in
+        // full: 9 s at the road chase's first frame on a cold cache.
         constexpr bool kAsyncShadersHidden = true;
         // Gameplay Frame Rate: it needs a frame-time hook (the 30 -> 60 step
         // of the game's levels, by guest address). Deathly Hallows - Part 1

@@ -1444,6 +1444,9 @@ namespace hid
         const bool menuClosed = s_wasBlocked && !blocked;
         if (s_wasBlocked && !blocked)
             s_latchedButtons = p.buttons;
+        // A menu opening (the Back + Start chord) takes back a Start or Back that would skip a cutscene.
+        if (blocked && !s_wasBlocked)
+            s_startBackNs.store(0, std::memory_order_relaxed);
         // A Back pressed in the menu (or the one that closed it) is never replayed.
         if ((blocked || s_wasBlocked) && padBack)
             s_backState = BackState::Swallow;

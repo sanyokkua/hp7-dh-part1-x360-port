@@ -40,10 +40,13 @@ namespace game::movieskip
     }
 
     // The movie has played `ageSeconds`; Start or Back was last pressed `secondsSincePress` ago (infinity: never).
-    // A press from before the movie opened (the A that chose New Game) or in its first second doesn't count.
+    // A press from before the movie opened (the A that chose New Game) or in its first second doesn't count. A press
+    // counts once it is 250 ms old: until then it may become the Back + Start settings chord, and opening the menu
+    // clears it (hid::SetBlocked).
     inline bool ShouldEnd(bool skippable, double ageSeconds, double secondsSincePress)
     {
         constexpr double kFirstSeconds = 1.0;
-        return skippable && ageSeconds >= kFirstSeconds && secondsSincePress < ageSeconds;
+        constexpr double kChordSeconds = 0.25;
+        return skippable && ageSeconds >= kFirstSeconds && secondsSincePress >= kChordSeconds && secondsSincePress < ageSeconds;
     }
 }

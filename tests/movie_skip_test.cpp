@@ -50,6 +50,9 @@ int main()
     CHECK(!ShouldEnd(true, 12.0, 20.0));
     CHECK(!ShouldEnd(true, 0.5, 0.2));
     CHECK(ShouldEnd(true, 1.0, 0.5));
+    // A press younger than 250 ms may still become the Back + Start settings chord (opening the menu clears it).
+    CHECK(!ShouldEnd(true, 12.0, 0.1));
+    CHECK(ShouldEnd(true, 12.0, 0.25));
 
     if (s_failures)
         return 1;

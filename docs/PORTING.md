@@ -134,4 +134,38 @@ change makes other games size their heaps larger, so retest each game rather tha
 
 ## 5. Verified
 
+2026-11-27, M1 Pro, macOS, scripted runs plus the owner's play-test with a PS4 controller:
+- Logos, the autosave notice, the title, the main menu, New Game, difficulty, loading.
+- The Malfoy Manor cutscene and the Seven Potters sky chase, at a steady 30 fps.
+- Menu music, voices and effects. VP6 movies (`HD/*.vp6`).
+- The autosave (`save/Autosave/auto.sav`).
+- Controls: the PS4 pad works in menus and in gameplay. Hold LT (L2) to lock on, RT (R2) to cast; Start opens the
+  pause menu. A/"Talk" does nothing in the sky chase, as expected.
+- No visual glitches seen so far.
+
 ## 6. Open
+
+**Crash after about 3–4 minutes of combat in the sky chase** (9 of 9 runs, including the owner's: 184–263 s; never
+with no input):
+- Wwise's audio thread (`sub_822EDD88` → `sub_822C1570` → `sub_822C05E0` / `sub_822BB110` → `sub_822D7530` /
+  `sub_822D1368`) calls through a voice-source object that was freed and reused. Its vtable is 0 or 1, or points
+  into `.text` (an indirect call to 0x38600001 = `li r3,1`). The objects are in Wwise's physical pool (heap 9,
+  0xBAB00000+), around 0xBAE4xxxx–0xBAE6xxxx.
+- Ruled out:
+  - Same-core concurrency. A per-processor lock for processor 4 (Wwise's and XAudio's threads, affinity 0x10)
+    still crashed, with the render callback under it too. The experiment was reverted.
+  - `SB_GUEST_TSO`, which is on by default.
+  - The XMA software path: 0 frames are decoded with `NFSMW_XMA=1`, `NFSMW_XMA=2` or `NFSMW_XMA_SILENT=1`, and
+    it still crashes.
+  - LL/SC ABA: Wwise's few `lwarx` sites are refcounts.
+  - Debug probes (they were in some builds; a clean build crashes too).
+- XMA: XAudio (XDK 11775) calls no `XMA*` API. Up to 11 contexts get input and valid output, yet nothing is
+  decoded. The MMIO stores it makes (after `eieio`, `sub_8236D740`/`8236D8B0`/`8236CF18`) were decoded as XMA
+  registers 0x601, 0xB08, 0xAB8 and 0xAF8 at runtime, not the kick/lock/clear registers (0x650/0x690/0x6A0)
+  assumed from Xenia. The register-hook experiment was reverted. Sound still works for the owner, so Wwise
+  probably decodes most audio in software. Whether these contexts matter is open.
+- Next: find who frees the source (Wwise's pool free, with the caller) and what the audio thread does at the
+  moment (a voice ending or being virtualised).
+
+Not done yet: a 60 fps hook (D3D swap `sub_822857E0` is the only `VdSwap` caller), a cutscene skip check, the
+overlay audit, the kit/DMG/installer test, and later chapters.

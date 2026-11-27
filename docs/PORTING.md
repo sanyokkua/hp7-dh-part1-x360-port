@@ -400,3 +400,56 @@ heavier load), twice a frame; with `sub_8211D1E0` (~4.5 ms) a gameplay frame cos
 on the CPU, not pacing; recheck on an idle machine. Below 60 the frames alternate between one and two vblanks
 (uneven, though the speed is right). Not checked: whether anything in the game counts frames instead
 of time (camera smoothing, particles, input repeat); the owner should play at 60 and compare.
+
+## 11. 60 fps: runtime overhead (2026-11-28)
+
+Measured on an idle M1 Pro, wedding save, Gameplay Frame Rate 60, `scripts/run_dev.sh` with the input script of §10,
+`sample <pid> 10` per thread at ~95 s, `NFSMW_PASS_PROFILE` and `NFSMW_GPU_TIMING=1` for the GPU.
+
+**Fix 1: the dispatcher woke every guest thread at every release** (`kernel/dispatcher.cpp`, `kernel/wait_queue.h`).
+All waits shared one condition variable, so each `NtReleaseMutant` / `KeSetEvent` / semaphore release broadcast to
+~20 guest threads, which then fought over the dispatcher lock. The game's main thread spent 680 of 1411 samples (48%)
+in `__psynch_cvbroad` / `mutexdrop` / `mutexwait` under `NtReleaseMutant` (from `sub_82277550`) and `WaitForObjects`;
+every worker spent ~18% in `mutexwait`. Now each wait has its own condition variable (`WaitSignal`), and a change wakes
+only the threads queued on that object (`NotifyAllLocked` still wakes every wait: thread exit, XNotify, resume).
+Test: `dispatcher_fifo_test` ("a change wakes only the threads queued on that object"). `NFSMW_WAKE_ALL=1`: every
+change wakes every wait (A/B; one signal per wait, so slower than the old broadcast: 41 fps). Same file in hp5, hp6,
+ProStreet and Undercover: backport.
+
+Per frame (ms; CPU = the main thread, the critical path; GPU = executing time):
+
+| Internal resolution | Before: fps / CPU / GPU / guard stall | After: fps / CPU / GPU / guard stall | First limit now |
+|---|---|---|---|
+| 1x | 52 / 19.2 (9 of it dispatcher sync) / 11.3 / 0 | **60.0** / ≤16.7 (sync <0.5) / 12.5 / 0 (late 0, 0 with 2+ steps) | none (CPU at the edge) |
+| 1.5x | 51 / CPU-bound / 17.5 / 0 | 55.5 / ~16 / 17.1 / 13.9 | GPU |
+| Auto (2x) | 44.5 / – / 22.4 / 13 | 45.6 / – / 20.7 / 17.7 | GPU |
+| Frame Rate 30, 1x | 30.0 | 30.0 (120 frames with 2+ steps) | |
+
+**The guard stall at 1.5x and 2x** is back-pressure, not a bug: thread `g13` (the render worker) stores into the
+game's dynamic vertex ring (three 1 MB buffers, 0x0AC20780 / 0x0AE30880 / 0x0B040980, by `sub_82355910`, memcpy)
+while the host GPU still reads that buffer from an earlier submission; the guard waits until it is done. It appears
+whenever the GPU is slower than the CPU (GPU 20.7 ms at 2x: CPU waits ~18 ms of each 22 ms frame), at 1.5x too since
+this fix. Removing it would let the CPU overwrite vertices in flight; throughput would still be the GPU's.
+`NFSMW_LOG_GUARD` lines now name the stalling thread.
+
+**GPU at 2x** (`NFSMW_PASS_PROFILE`, 55 passes, 20.8 ms: 13.3 ms in passes, 7.5 ms between them): the main scene pass
+4.0 ms, a second scene pass 2.4 ms, resolves and scaled untiles between passes up to 1.1 ms each. Experiments
+(`NFSMW_GPU_EXP`, wrong picture, measurement only): skipping resolve copies (2) gives 16.0 ms / 57–59 fps, so
+resolves cost ~4.7 ms at 2x (29 a frame, 156 MB); skipping texture loads (4) changes nothing (the tent goes black:
+intended). Every scaled run has 55 passes against 39 at 1x and a fixed extra cost (1.5x: 17.1 ms for 2.25x the
+pixels, 1x: 10.3 ms). Not fixed yet: the scaled resolve path is the next target for 60 at Auto. 2x picture checked
+against 1x at the wedding tent (`NFSMW_CHECK_PRESENT_SEC`): lit tent walls correct.
+
+**CPU after the fix** (1x, main thread 2368 samples): 90% recompiled code, 7% save/restore helpers and dyld stubs
+(the weak `sub_` wrappers are exported, so calls go through stubs), 3% runtime. Top: `sub_820C3F50` (4x4 matrix
+multiply, 25%), `sub_821094A0`, `sub_82355910` (memcpy), `sub_820C44E8`, `sub_82101270`. The main thread never
+idles at 60 (it runs worker jobs while waiting), so its busy share isn't headroom.
+
+`SB_GUEST_TSO` costs most of that: the acquire/release accesses are compiler barriers too, so every guest register
+in `ctx` is stored and reloaded around each guest load and store (`sub_820C3F50`: 2060 host instructions with TSO,
+1083 without). A microbenchmark of that function: 235 ns a call with TSO, 62 ns without; in game, 25% → 12.6% of the
+main thread. DH1 runs with `SB_GUEST_TSO=OFF` (1x 60 fps, gameplay reached), but TSO stays on (the lock-free
+handoffs it protects; see `cpu/guest_tso.h`). An inline-asm `ldapr`/`stlr` version is no better (opaque asm is a
+barrier too). Plausible recompiler-level gains, not done: registers as locals (`non_argument_as_local`,
+`non_volatile_as_local` etc. in `config/hp7/hp7.toml`, all off; f1–f13 are not covered by them), or a TSO-exempt list
+of leaf compute functions; hidden visibility for the weak `sub_` wrappers (~3% of the main thread).

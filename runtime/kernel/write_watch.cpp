@@ -802,8 +802,12 @@ namespace writewatch
                 Dl_info dl{};
                 dladdr(t_faultPc, &dl);
 #endif
+                char thread[32] = "?";
+#ifndef _WIN32
+                pthread_getname_np(pthread_self(), thread, sizeof(thread));
+#endif
                 if (std::chrono::steady_clock::now() >= s_logGuardFrom && logged++ < 400)
-                    fprintf(stderr, "[guard] stall %llu us (%s %08X): %s %08X+%X (submission %llu%s) in %s\n", (unsigned long long)us,
+                    fprintf(stderr, "[guard] stall %llu us on %s (%s %08X): %s %08X+%X (submission %llu%s) in %s\n", (unsigned long long)us, thread,
                         t_faultWrite ? "write" : "read", t_faultPhysical, s_gpuTag[sub].load(), s_gpuRange[0][sub].load(),
                         s_gpuRange[1][sub].load(), (unsigned long long)use, done ? "" : ", gave up", dl.dli_sname ? dl.dli_sname : "?");
             }

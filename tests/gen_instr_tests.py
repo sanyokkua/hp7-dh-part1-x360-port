@@ -5,7 +5,7 @@ Expected values come from an independent Python model of the PowerPC
 semantics (big-endian element order, as written in the tests), never from the
 recompiler, so a codegen bug can't agree with itself.
 
-    python3 tests/gen_instr_tests.py     # writes tests/instr/nfsmw_*.s, carbon_*.s, prostreet_*.s
+    python3 tests/gen_instr_tests.py     # writes tests/instr/nfsmw_*.s, carbon_*.s, prostreet_*.s, hbp_*.s, dh1_*.s
 
 nfsmw_*: instructions Most Wanted needed; carbon_*: those NFS: Carbon added
 (XenonRecomp patch 0009); prostreet_*: those NFS: ProStreet added (patch 0010). Each set has its own random stream, so adding one
@@ -347,10 +347,260 @@ def hbp_tests():
         write(name, tests, 'hbp')
 
 
+def dh1_tests():
+    """Instructions Deathly Hallows - Part 1 added (XenonRecomp patch 0017):
+    the update loads and stores (lfsu, lfsux, lfdu, lhzu, lhzux, lhau, lbzux,
+    lwzux, sthu, sthux, stfsux, stfdu), addc, addme, subfze(.), bdzf, lvehx.
+    Its own random stream, as carbon_tests(). Carries follow the codebase's
+    (and Xenia's) convention: XER[CA] is the carry out of the low 32 bits."""
+    drng = random.Random(0xD71)
+    M32, M64 = (1 << 32) - 1, (1 << 64) - 1
+
+    def mem(addr, data):
+        return f'  #_ MEMORY_IN {addr:08X} ' + ' '.join(f'{c:02X}' for c in data) + '\n'
+
+    def mem_out(addr, data):
+        return f'  #_ MEMORY_OUT {addr:08X} ' + ' '.join(f'{c:02X}' for c in data) + '\n'
+
+    def f32_to_f64_bits(b):
+        return struct.unpack('>Q', struct.pack('>d', struct.unpack('>f', b)[0]))[0]
+
+    # Integer update loads. d-form: EA = rA + d (d signed), x-form: EA = rA + rB
+    # (32-bit wrap); rD gets the value, rA gets EA. r3 starts all ones, so a
+    # load that leaves upper bits behind fails.
+    def int_load(name, size, signed, xform):
+        tests = []
+        cases = [(0x2000, 16), (0x2010, -8), (0x2008, 0)] if not xform else \
+                [(0x2000, 0x10), (0x2010, -8 & M64), (0x2008, 0)]
+        for base, off in cases:
+            ea = (base + off) & M32
+            raw = bytes(drng.getrandbits(8) for _ in range(size))
+            raw = bytes([raw[0] | 0x80]) + raw[1:]  # top bit set: sign/zero extension shows
+            v = int.from_bytes(raw, 'big')
+            if signed and v & (1 << (size * 8 - 1)):
+                v -= 1 << (size * 8)
+            insn = f'{name} r3, r4, r5' if xform else f'{name} r3, {off}(r4)'
+            tests.append(
+                '  #_ REGISTER_IN r3 0xFFFFFFFFFFFFFFFF\n'
+                f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+                + (f'  #_ REGISTER_IN r5 {hex64(off)}\n' if xform else '')
+                + mem(ea, raw) +
+                f'  {insn}\n'
+                '  blr\n'
+                f'  #_ REGISTER_OUT r3 {hex64(v)}\n'
+                f'  #_ REGISTER_OUT r4 {hex64(ea)}\n')
+        write(name, tests, 'dh1')
+
+    for name, size, signed, xform in (('lhzu', 2, False, False), ('lhzux', 2, False, True),
+                                      ('lhau', 2, True, False), ('lbzux', 1, False, True),
+                                      ('lwzux', 4, False, True)):
+        int_load(name, size, signed, xform)
+
+    # Float update loads: single converts exactly to double (incl. a denormal,
+    # infinity, a quiet NaN); f3 checked as raw double bits.
+    singles = [0x3FC00000, 0x3DCCCCCD, 0xC0100000, 0x00000001, 0x7F800000, 0x7FC00000, 0x80000000, 0x7F7FFFFF]
+    for name, xform in (('lfsu', False), ('lfsux', True)):
+        tests = []
+        for i, w in enumerate(singles):
+            base, off = (0x2400, 8) if i % 2 == 0 else (0x2410, -4)
+            ea = base + off
+            raw = struct.pack('>I', w)
+            insn = f'{name} f3, r4, r5' if xform else f'{name} f3, {off}(r4)'
+            tests.append(
+                f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+                + (f'  #_ REGISTER_IN r5 {hex64(off)}\n' if xform else '')
+                + mem(ea, raw) +
+                f'  {insn}\n'
+                '  blr\n'
+                f'  #_ REGISTER_OUT f3 {hex64(f32_to_f64_bits(raw))}\n'
+                f'  #_ REGISTER_OUT r4 {hex64(ea)}\n')
+        write(name, tests, 'dh1')
+
+    tests = []
+    for base, off in ((0x2800, 16), (0x2810, -8), (0x2808, 0)):
+        ea = base + off
+        raw = struct.pack('>Q', drng.getrandbits(64))
+        tests.append(
+            f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+            + mem(ea, raw) +
+            f'  lfdu f3, {off}(r4)\n'
+            '  blr\n'
+            f'  #_ REGISTER_OUT f3 0x{int.from_bytes(raw, "big"):X}\n'
+            f'  #_ REGISTER_OUT r4 {hex64(ea)}\n')
+    write('lfdu', tests, 'dh1')
+
+    # Halfword update stores: the low 16 bits of rS at EA, rA = EA.
+    for name, xform in (('sthu', False), ('sthux', True)):
+        tests = []
+        for base, off in ((0x2C00, 6), (0x2C10, -2), (0x2C08, 0)):
+            ea = base + off
+            rs = drng.getrandbits(64)
+            insn = f'{name} r3, r4, r5' if xform else f'{name} r3, {off}(r4)'
+            tests.append(
+                f'  #_ REGISTER_IN r3 {hex64(rs)}\n'
+                f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+                + (f'  #_ REGISTER_IN r5 {hex64(off)}\n' if xform else '')
+                + f'  {insn}\n'
+                '  blr\n'
+                f'  #_ REGISTER_OUT r3 {hex64(rs)}\n'
+                f'  #_ REGISTER_OUT r4 {hex64(ea)}\n'
+                + mem_out(ea, struct.pack('>H', rs & 0xFFFF)))
+        write(name, tests, 'dh1')
+
+    # stfsux: the double rounded to single (round to nearest even).
+    tests = []
+    doubles = [0.1, 1.0 / 3.0, -2.25, 3.0e38, 1.0000000596046448, 1e-40, float('inf')]
+    for i, d in enumerate(doubles):
+        base, off = (0x3000, 8) if i % 2 == 0 else (0x3010, -4 & M64)
+        ea = (base + off) & M32
+        bits = struct.unpack('>Q', struct.pack('>d', d))[0]
+        tests.append(
+            f'  #_ REGISTER_IN f1 0x{bits:X}\n'
+            f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+            f'  #_ REGISTER_IN r5 {hex64(off)}\n'
+            '  stfsux f1, r4, r5\n'
+            '  blr\n'
+            f'  #_ REGISTER_OUT r4 {hex64(ea)}\n'
+            + mem_out(ea, struct.pack('>f', d)))
+    write('stfsux', tests, 'dh1')
+
+    tests = []
+    for base, off in ((0x3400, 16), (0x3410, -8), (0x3408, 0)):
+        ea = base + off
+        bits = drng.getrandbits(64)
+        tests.append(
+            f'  #_ REGISTER_IN f1 0x{bits:X}\n'
+            f'  #_ REGISTER_IN r4 {hex64(base)}\n'
+            f'  stfdu f1, {off}(r4)\n'
+            '  blr\n'
+            f'  #_ REGISTER_OUT r4 {hex64(ea)}\n'
+            + mem_out(ea, struct.pack('>Q', bits)))
+    write('stfdu', tests, 'dh1')
+
+    # Carry instructions. CA in: addic r9, r9, 1 on r9 = -1 sets it, on 0
+    # clears it. CA out: r6 = 0 + CA (addze). r9 is scratch.
+    def set_ca(ca):
+        return '  li r9, -1\n  addic r9, r9, 1\n' if ca else '  li r9, 0\n  addic r9, r9, 0\n'
+
+    def sext32(x):
+        x &= M32
+        return x - (1 << 32) if x & 0x80000000 else x
+
+    tests = []
+    for a, b in ((1, 2), (0xFFFFFFFF, 1), (0x00000000FFFFFFFF, 0x00000000FFFFFFFF), (0xFFFFFFFF80000000, 0x80000000),
+                 (0x7FFFFFFF, 1), (drng.getrandbits(64), drng.getrandbits(64)), (0, 0)):
+        d = (a + b) & M64
+        ca = 1 if (a & M32) + (b & M32) > M32 else 0
+        for ca_in in (0, 1):  # addc ignores CA in
+            tests.append(
+                f'  #_ REGISTER_IN r4 {hex64(a)}\n'
+                f'  #_ REGISTER_IN r5 {hex64(b)}\n'
+                '  #_ REGISTER_IN r6 0\n'
+                + set_ca(ca_in) +
+                '  addc r3, r4, r5\n'
+                '  addze r6, r6\n'
+                '  blr\n'
+                f'  #_ REGISTER_OUT r3 {hex64(d)}\n'
+                f'  #_ REGISTER_OUT r6 {ca}\n')
+    write('addc', tests, 'dh1')
+
+    tests = []
+    for a in (0, 1, 2, 0x80000000, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF, 0x0000000100000000, drng.getrandbits(64)):
+        for ca_in in (0, 1):
+            d = (a + ca_in - 1) & M64
+            ca = 1 if (a & M32) + ca_in + M32 > M32 else 0
+            tests.append(
+                f'  #_ REGISTER_IN r4 {hex64(a)}\n'
+                '  #_ REGISTER_IN r6 0\n'
+                + set_ca(ca_in) +
+                '  addme r3, r4\n'
+                '  addze r6, r6\n'
+                '  blr\n'
+                f'  #_ REGISTER_OUT r3 {hex64(d)}\n'
+                f'  #_ REGISTER_OUT r6 {ca}\n')
+    # rD == rA
+    tests.append(
+        '  #_ REGISTER_IN r3 0\n'
+        '  #_ REGISTER_IN r6 0\n'
+        + set_ca(1) +
+        '  addme r3, r3\n'
+        '  addze r6, r6\n'
+        '  blr\n'
+        '  #_ REGISTER_OUT r3 0\n'
+        '  #_ REGISTER_OUT r6 1\n')
+    write('addme', tests, 'dh1')
+
+    # subfze(.): rD = ~rA + CA; subfze. sets cr0 from the low word (r7 bits
+    # 0 = lt, 1 = gt, 2 = eq).
+    for name in ('subfze', 'subfze.'):
+        tests = []
+        for a in (0, 1, 0xFFFFFFFF, 0xFFFFFFFFFFFFFFFF, 0x80000000, 0x7FFFFFFF, 0x0000000100000000, drng.getrandbits(64)):
+            for ca_in in (0, 1):
+                d = ((~a & M64) + ca_in) & M64
+                ca = 1 if ((~a) & M32) + ca_in > M32 else 0
+                s = sext32(d)
+                r7 = (1 if s < 0 else 0) | (2 if s > 0 else 0) | (4 if s == 0 else 0)
+                rc = name.endswith('.')
+                tests.append(
+                    f'  #_ REGISTER_IN r4 {hex64(a)}\n'
+                    '  #_ REGISTER_IN r6 0\n'
+                    '  #_ REGISTER_IN r7 0\n'
+                    + set_ca(ca_in) +
+                    (('  cmpwi cr0, r6, 1\n') if rc else '') +  # cr0 = lt: stale, must be overwritten
+                    f'  {name} r3, r4\n'
+                    '  addze r6, r6\n'
+                    + ('  bge .+8\n  ori r7, r7, 1\n  ble .+8\n  ori r7, r7, 2\n  bne .+8\n  ori r7, r7, 4\n' if rc else '') +
+                    '  blr\n'
+                    f'  #_ REGISTER_OUT r3 {hex64(d)}\n'
+                    f'  #_ REGISTER_OUT r6 {ca}\n'
+                    + (f'  #_ REGISTER_OUT r7 {r7}\n' if rc else ''))
+        write('subfze_rc' if name.endswith('.') else 'subfze', tests, 'dh1')
+
+    # bdzf BI, target: CTR -= 1; taken if CTR == 0 and CR bit BI is false.
+    # cr1 = cmpw r6, r5; taken leaves r3 = 1 (skips li r3, 2). CTR 0 wraps.
+    tests = []
+    for bit, field in ((4, 'lt'), (5, 'gt'), (6, 'eq')):
+        for ctr0 in (1, 2, 0, 3):
+            for x, y in ((1, 2), (2, 2), (3, 2)):
+                c = {'lt': x < y, 'gt': x > y, 'eq': x == y}[field]
+                ctr = (ctr0 - 1) & M64
+                taken = (ctr & M32) == 0 and not c
+                tests.append(
+                    '  #_ REGISTER_IN r3 1\n'
+                    f'  #_ REGISTER_IN r4 {ctr0}\n'
+                    f'  #_ REGISTER_IN r5 {y}\n'
+                    f'  #_ REGISTER_IN r6 {x}\n'
+                    '  mtctr r4\n'
+                    '  cmpw cr1, r6, r5\n'
+                    f'  bdzf {bit}, .+8\n'
+                    '  li r3, 2\n'
+                    '  mfctr r4\n'
+                    '  blr\n'
+                    f'  #_ REGISTER_OUT r3 {1 if taken else 2}\n'
+                    f'  #_ REGISTER_OUT r4 {hex64(ctr)}\n')
+    write('bdzf', tests, 'dh1')
+
+    # lvehx: the aligned quadword at (rA|0 + rB) & ~15, like lvewx and lvx
+    # here (the addressed halfword lands in its element; the rest is the same
+    # quadword, which the architecture leaves undefined).
+    tests = []
+    for ra, base, off in ((4, 0x3800, 6), (4, 0x3810, 0xE), (0, 0, 0x3822), (4, 0x3831, 0xF)):
+        q = bytes(drng.getrandbits(8) for _ in range(16))
+        aligned = ((base + off) & ~0xF) & M32
+        tests.append(
+            (f'  #_ REGISTER_IN r4 {hex64(base)}\n' if ra else '')
+            + f'  #_ REGISTER_IN r5 {hex64(off)}\n'
+            + mem(aligned, q) +
+            f'  lvehx v3, {"r4" if ra else "0"}, r5\n'
+            '  blr\n'
+            f'  #_ REGISTER_OUT v3 {vec(from_bytes(q))}\n')
+    write('lvehx', tests, 'dh1')
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for f in os.listdir(OUT):
-        if f.startswith(('nfsmw_', 'carbon_', 'prostreet_', 'hbp_')):
+        if f.startswith(('nfsmw_', 'carbon_', 'prostreet_', 'hbp_', 'dh1_')):
             os.remove(os.path.join(OUT, f))
 
     for name, (model, size) in VECTOR_BINOPS.items():
@@ -477,8 +727,9 @@ def main():
     carbon_tests()
     prostreet_tests()
     hbp_tests()
+    dh1_tests()
 
-    print('wrote', sorted(f for f in os.listdir(OUT) if f.startswith(('nfsmw_', 'carbon_', 'prostreet_', 'hbp_'))))
+    print('wrote', sorted(f for f in os.listdir(OUT) if f.startswith(('nfsmw_', 'carbon_', 'prostreet_', 'hbp_', 'dh1_'))))
 
 
 if __name__ == '__main__':

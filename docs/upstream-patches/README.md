@@ -53,6 +53,8 @@ applied in order:
 | 0013 | OotP port | Basic-compressed XEX: the image is sized from the security info's image size (the blocks can end early) |
 | 0014 | OotP port | A `b`/`bl`/`bc` to an address that starts no function is fatal (it was a comment and a dropped call: the crash on the swing in Little Whinging); stale `ppc_recomp.N.cpp` files are removed |
 | 0015 | HBP port | `vnor`, `vnor128` and `vsrb` (HBP uses `vnor128` 46 times, `vsrb` 5 times) |
+| 0016 | DH1 port | XenonAnalyse: VS2010 jump tables (shift before addi, nops) |
+| 0017 | DH1 port | Update loads and stores (`lfsu`, `lfsux`, `lfdu`, `lhzu`, `lhzux`, `lhau`, `lbzux`, `lwzux`, `sthu`, `sthux`, `stfsux`, `stfdu`), `addc`, `addme`, `subfze(.)`, `bdzf`, `lvehx` (DH1 uses `bdzf` 464 times, `lfsu` 208) |
 
 `scripts/setup_tools.sh` copies it to `tools/XenonRecomp` and builds it for development; `tools/make_dmg.sh` builds the
 kit's copy with Apple's clang. Patches 0012-0014 are general fixes, candidates for the NFS ports and for upstream.

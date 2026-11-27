@@ -66,23 +66,22 @@ int main()
     CHECK(keys == 48, "%d Key options", keys);
     CHECK(std::string_view(CategoryName(Category::Controls)) == "Controls", "the category's name");
 
-    // The defaults: v0.1.4's keys (the arrows steer as well as A and D, and
-    // are the D-pad; O/L/K/; are the right stick), plus the left stick
-    // click, which had none. In page order, in pairs: the second key is the first's id +
+    // The defaults: the shooter layout (WASD move, IJKL the camera, Left
+    // Shift LT, Space RT, F/Backspace/R/Q for A/B/X/Y, the arrows the D-pad). In page order, in pairs: the second key is the first's id +
     // 1, named <key>_2, with the row's label.
     struct Default { Id id; const char* key; const char* label; const char* first; const char* second; };
     const Default defaults[] = {
-        { Id::KeyRightTrigger, "right_trigger", "Right Trigger", "w", "none" },
-        { Id::KeyLeftTrigger, "left_trigger", "Left Trigger", "s", "none" },
-        { Id::KeyLeftStickLeft, "left_stick_left", "Left Stick Left", "a", "left" },
-        { Id::KeyLeftStickRight, "left_stick_right", "Left Stick Right", "d", "right" },
-        { Id::KeyLeftStickUp, "left_stick_up", "Left Stick Up", "up", "none" },
-        { Id::KeyLeftStickDown, "left_stick_down", "Left Stick Down", "down", "none" },
-        { Id::KeyA, "a", "A", "space", "none" },
+        { Id::KeyRightTrigger, "right_trigger", "Right Trigger", "space", "none" },
+        { Id::KeyLeftTrigger, "left_trigger", "Left Trigger", "left_shift", "none" },
+        { Id::KeyLeftStickLeft, "left_stick_left", "Left Stick Left", "a", "none" },
+        { Id::KeyLeftStickRight, "left_stick_right", "Left Stick Right", "d", "none" },
+        { Id::KeyLeftStickUp, "left_stick_up", "Left Stick Up", "w", "none" },
+        { Id::KeyLeftStickDown, "left_stick_down", "Left Stick Down", "s", "none" },
+        { Id::KeyA, "a", "A", "f", "none" },
         { Id::KeyB, "b", "B", "backspace", "none" },
-        { Id::KeyX, "x", "X", "left_shift", "none" },
-        { Id::KeyY, "y", "Y", "left_ctrl", "none" },
-        { Id::KeyLB, "lb", "LB", "q", "none" },
+        { Id::KeyX, "x", "X", "r", "none" },
+        { Id::KeyY, "y", "Y", "q", "none" },
+        { Id::KeyLB, "lb", "LB", "tab", "none" },
         { Id::KeyRB, "rb", "RB", "e", "none" },
         { Id::KeyDpadUp, "dpad_up", "D-pad Up", "up", "none" },
         { Id::KeyDpadDown, "dpad_down", "D-pad Down", "down", "none" },
@@ -90,10 +89,10 @@ int main()
         { Id::KeyDpadRight, "dpad_right", "D-pad Right", "right", "none" },
         { Id::KeyStart, "start", "Start", "return", "none" },
         { Id::KeyBack, "back", "Back", "escape", "none" },
-        { Id::KeyRightStickUp, "right_stick_up", "Right Stick Up", "o", "none" },
-        { Id::KeyRightStickDown, "right_stick_down", "Right Stick Down", "l", "none" },
-        { Id::KeyRightStickLeft, "right_stick_left", "Right Stick Left", "k", "none" },
-        { Id::KeyRightStickRight, "right_stick_right", "Right Stick Right", "semicolon", "none" },
+        { Id::KeyRightStickUp, "right_stick_up", "Right Stick Up", "i", "none" },
+        { Id::KeyRightStickDown, "right_stick_down", "Right Stick Down", "k", "none" },
+        { Id::KeyRightStickLeft, "right_stick_left", "Right Stick Left", "j", "none" },
+        { Id::KeyRightStickRight, "right_stick_right", "Right Stick Right", "l", "none" },
         { Id::KeyLeftStickClick, "left_stick_click", "Left Stick Click", "z", "none" },
         { Id::KeyRightStickClick, "right_stick_click", "Right Stick Click", "c", "none" },
     };
@@ -145,7 +144,7 @@ int main()
         f << "[keys]\n"
              "right_trigger = \"up\"\n"
              "left_trigger = \"Keypad_1\"\n"
-             "left_stick_left_2 = \"none\"\n"
+             "dpad_left = \"none\"\n"
              "right_stick_left = \"K\"\n"
              "right_stick_up = \"LEFT_SHIFT\"\n"
              "a = \"Left Shift\"\n"
@@ -153,21 +152,22 @@ int main()
              "x = true\n"
              "y = \"\"\n"
              "lb = \"f1\"\n"
-             "rb = \"left_gui\"\n";
+             "rb = \"left_gui\"\n"
+             "right_stick_right = \"semicolon\"\n";
     }
     CHECK(Load(file), "loads: %s", LastError().c_str());
     CHECK(GetInt(Id::KeyRightTrigger) == Code("up"), "\"up\": %d", GetInt(Id::KeyRightTrigger));
     CHECK(GetInt(Id::KeyLeftTrigger) == Code("keypad_1"), "a token in another case: %d", GetInt(Id::KeyLeftTrigger));
-    CHECK(GetInt(Id::KeyLeftStickLeft2) == keynames::kNone, "\"none\" is no key: %d", GetInt(Id::KeyLeftStickLeft2));
+    CHECK(GetInt(Id::KeyDpadLeft) == keynames::kNone, "\"none\" is no key: %d", GetInt(Id::KeyDpadLeft));
     CHECK(GetInt(Id::KeyRightStickLeft) == Code("k"), "\"K\" is k: %d", GetInt(Id::KeyRightStickLeft));
     CHECK(GetInt(Id::KeyRightStickUp) == Code("left_shift"), "\"LEFT_SHIFT\" is left_shift: %d", GetInt(Id::KeyRightStickUp));
-    CHECK(GetInt(Id::KeyA) == Code("space"), "SDL's spelling keeps the default");
+    CHECK(GetInt(Id::KeyA) == Code("f"), "SDL's spelling keeps the default");
     CHECK(GetInt(Id::KeyB) == Code("backspace"), "a number keeps the default");
-    CHECK(GetInt(Id::KeyX) == Code("left_shift"), "a boolean keeps the default");
-    CHECK(GetInt(Id::KeyY) == Code("left_ctrl"), "an empty name keeps the default");
-    CHECK(GetInt(Id::KeyLB) == Code("q") && GetInt(Id::KeyRB) == Code("e"), "F1 and Cmd / Windows can't be bound from the file");
-    CHECK(GetInt(Id::KeyStart) == Code("return") && GetInt(Id::KeyLeftStickRight2) == Code("right"), "a missing key keeps the default");
-    CHECK(IsDefault(Id::KeyLB) && !IsDefault(Id::KeyRightTrigger) && !IsDefault(Id::KeyLeftStickLeft2), "IsDefault follows the file");
+    CHECK(GetInt(Id::KeyX) == Code("r"), "a boolean keeps the default");
+    CHECK(GetInt(Id::KeyY) == Code("q"), "an empty name keeps the default");
+    CHECK(GetInt(Id::KeyLB) == Code("tab") && GetInt(Id::KeyRB) == Code("e"), "F1 and Cmd / Windows can't be bound from the file");
+    CHECK(GetInt(Id::KeyStart) == Code("return") && GetInt(Id::KeyLeftStickRight2) == keynames::kNone, "a missing key keeps the default");
+    CHECK(IsDefault(Id::KeyLB) && !IsDefault(Id::KeyRightTrigger) && !IsDefault(Id::KeyDpadLeft), "IsDefault follows the file");
 
     // Shown in the log and the bug report by name.
     CHECK(FormatValue(Id::KeyRightTrigger, GetValue(Id::KeyRightTrigger)) == "up", "FormatValue: %s",
@@ -193,7 +193,7 @@ int main()
     CHECK(GetInt(Id::KeyA) == Code("return"), "invalid sets change nothing: %d", GetInt(Id::KeyA));
     CHECK(StepValue(Id::KeyA, Code("return"), 1) == double(Code("return")) && StepValue(Id::KeyA, Code("return"), -1) == double(Code("return")),
         "Left and Right do nothing to a key");
-    CHECK(!IsDefault(Id::KeyA) && Reset(Id::KeyA) == SetResult::Applied && IsDefault(Id::KeyA) && GetInt(Id::KeyA) == Code("space"), "Reset");
+    CHECK(!IsDefault(Id::KeyA) && Reset(Id::KeyA) == SetResult::Applied && IsDefault(Id::KeyA) && GetInt(Id::KeyA) == Code("f"), "Reset");
 
     // Save: every key by name, the comment, no environment variable; and
     // what it wrote loads back.
@@ -204,7 +204,7 @@ int main()
     std::string section = at == std::string::npos ? "" : text.substr(at, advanced == std::string::npos ? std::string::npos : advanced - at);
     CHECK(section.find("right_trigger = \"up\"\n") != std::string::npos, "saved by name");
     CHECK(section.find("left_trigger = \"keypad_1\"\n") != std::string::npos, "the table's case, not the file's");
-    CHECK(section.find("left_stick_left_2 = \"none\"\n") != std::string::npos, "an emptied key");
+    CHECK(section.find("dpad_left = \"none\"\n") != std::string::npos, "an emptied key");
     CHECK(section.find("right_stick_left = \"k\"\n") != std::string::npos, "lower case");
     CHECK(section.find("right_stick_right = \"semicolon\"\n") != std::string::npos, "a symbol key by its name");
     CHECK(section.find("right_stick_up = \"left_shift\"\n") != std::string::npos, "a modifier");

@@ -77,15 +77,16 @@ each control):
 
 | Key | Xbox 360 controller |
 |---|---|
-| A / D, Left / Right arrows | left stick left / right (walking); the arrows are the D-pad too |
-| Up / Down arrows | left stick up / down, and the D-pad up / down |
-| O / L / K / ; | right stick up / down / left / right (the wand) |
-| Space | A |
+| W / A / S / D | left stick (move) |
+| I / J / K / L | right stick (camera) |
+| Left Shift | left trigger (lock on) |
+| Space | right trigger (cast) |
+| F | A |
 | Backspace | B |
-| Left Shift | X |
-| Left Control | Y |
-| Q / E | LB / RB |
-| W / S | right / left trigger |
+| R | X |
+| Q | Y |
+| Tab / E | LB / RB |
+| Arrows | D-pad |
 | Return | Start |
 | Esc | Back |
 | Z / C | left / right stick click |

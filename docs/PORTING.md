@@ -100,7 +100,7 @@ X=tools/XenonRecomp; clang++ -std=c++20 -O2 -include cstdlib -I$X/XenonUtils -I$
   one byte where it should store 2 or 3 (the rest became the dead functions `sub_82355ED0`/`sub_82355ED8`). It
   is the only such site in DH1; the regenerated C differs only in `memset`. See §4.
 - Result: 0 FATAL, 0 `// ERROR`, 57 files, 78 MB. The full build takes 32 s wall time (271 s CPU) on an M1 Pro
-  with 10 cores. `ctest`: 84 of 84 pass.
+  with 10 cores. `ctest`: 85 of 85 pass.
 
 ## 3. Boot / hooks
 
@@ -133,9 +133,10 @@ Game facts:
 | No frame: the main thread waits forever in the sound engine | Wwise's thread waits (wait-any) on an XNotify listener and two events; the listener wasn't waitable (STATUS_INVALID_HANDLE) and the thread spun | `XamListener` is a `Waitable`, signalled while notifications are queued (as Xenia). A wait on a non-waitable handle is logged once |
 | Loading stops in the game's halt, "Out of Memory … heap 0" | The game sizes its last heap (0) from `MmQueryStatistics`. The runtime's 64 MB physical heap counted as the title's, so heap 0 got 21.75 MB | Available = 512 MB less the kernel's 0x300 pages and the title's own (as Xenia); the runtime's heap is left out |
 | (stub) | `KeInitializeDpc` was unimplemented (2 calls at boot) | Fills in the KDPC (type 19, routine, context) |
+| Every save load failed: "Load Failed. The save file appears to be damaged" at Continue, and after a checkpoint restart (Mission Failed) the game froze on one frame with no sound | `XamContentGetCreator` returned 0 and ignored its XOVERLAPPED. The save loader (`sub_8215A1C0`: XamContentCreateEx, open `save:\auto.sav`, GetCreator, read 812 then 19548 bytes) asks with an overlapped and takes any return but ERROR_IO_PENDING (997) as a failure, so it closed the file unread. The save files were fine | `XamContentGetCreator` and `XamContentGetDeviceState` complete the overlapped and return ERROR_IO_PENDING (as Xenia); `xam_overlapped_test` checks every Xam* export with an overlapped |
 | Crash (or a hang in `sub_822C05E0`) in Wwise's audio or bank thread after 3–4 minutes of combat in the sky chase | The recompiled `memset` left the last 1–2 bytes unset when its length ended in 2 or 3 bytes past a word (§2, patch 0019). Wwise's random-container info (`sub_82318CC0`: two bit arrays of `(n+7)/8` bytes in one block, cleared by one `memset`) kept stale "blocked" bits in its second array. Picks then ran past the playlist (`sub_822F5590`: an index of 9 in a 4-item container, already in the menus at 37 s) and set bits past the block: Wwise's TLSF headers and small objects in pool 4 (heap 9) were overwritten, and the audio thread later called through a broken object | XenonRecomp: `bdzlr`/`bdnzlr` don't end a function |
 
-The first four are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
+The first four and the XamContentGetCreator fix are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
 change makes other games size their heaps larger, so retest each game rather than copy it blindly. The XenonRecomp
 fix is for every X360 port: OotP's, HBP's, ProStreet's and Undercover's generated C also end a function at a
 `bdzlr` (2 sites each, likely the same CRT `memset`); not yet checked in those games.
@@ -175,6 +176,11 @@ How it was found (probes in `runtime/game/hp7/debug_probe*.cpp`, removed):
   `42:START,46:START,50-150/4:A,152-480/1:RT,155-480/6:A,160-480/9:RL`: 2 of 2 runs of 490 s with no crash or
   hang (3 autosaves, 30 fps to the end). The unpatched build crashed in the same script at 243.9 s, and at 172–184 s in
   5 more runs of the earlier script.
+
+- The save load fix: the owner's save from the failed session (`auto.sav`, 19968 bytes, bike chase) loads with
+  Continue Game. With no input Harry dies, "Mission Failed" restarts the checkpoint (the same two opens of
+  `auto.sav` as at 360.2 s in the owner's log), and play goes on: no "Load Failed", no freeze. The unpatched
+  build shows "Load Failed" at the title for any save, a fresh one included, and offers no Continue Game.
 
 ## 6. Open
 

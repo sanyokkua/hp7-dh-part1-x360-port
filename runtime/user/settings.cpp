@@ -155,6 +155,13 @@ namespace settings
         // has none yet (game/hp7/README.md describes the Half-Blood Prince's),
         // so the row is hidden and the game keeps its own 30.
         constexpr bool kGameplayFrameRateHidden = true;
+        // Frame Rate: 30 moves the guest vblank to every other refresh and
+        // relies on a frame-time hook to give the world two steps a frame
+        // (the Need for Speed and Half-Blood Prince hooks). DH1 has none, so
+        // 30 showed 15 fps in the menus and the levels (measured: [perf]
+        // 15.0 fps against 30.0 at 60; docs/PORTING.md). It stays at 60,
+        // which is the game's own 30 pictures a second (two vblanks each).
+        constexpr bool kFrameRateHidden = true;
 
         // HDR Output: on a Mac (EDR, or HDR10) and on Linux, SteamOS and
         // Windows (HDR10, where the system is in HDR: the presenter offers
@@ -307,7 +314,8 @@ namespace settings
               .table = "video", .key = "vsync", .label = "V-Sync",
               .description = "On: each picture waits for the display's refresh, so it never tears. Off: pictures show at once, a little sooner, but can tear. The game's frame rate and speed stay the same. Applies immediately.",
               .env = "NFSMW_VSYNC", .defaultValue = 1 },
-            { .id = Id::FrameRate, .category = Category::Display, .type = Type::Enum, .apply = Apply::Live,
+            { .id = Id::FrameRate, .category = Category::Display, .type = Type::Enum, .apply = Apply::Live, .hidden = kFrameRateHidden,
+              .forced = kFrameRateHidden,
               .table = "video", .key = "frame_rate", .label = "Frame Rate",
               .description = "The most frames a second the game gets: 60, or 30 for less heat and power (menus and movies at 30 too). Auto: 60, dropping to 30 while the Mac is hot or can't hold 60. The game keeps its speed. Applies immediately.",
               .env = "NFSMW_FRAME_RATE", .defaultValue = 60, .entries = kFrameRateEntries },

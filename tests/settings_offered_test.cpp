@@ -98,12 +98,14 @@ int main(int argc, char** argv)
     // Aspect Ratio (no view hooks: both choices showed 16:9 with bars), HDR
     // Format and HDR Paper White (a Mac uses Extended Linear), Asynchronous
     // Shaders (no draw skipped either way; stays On), and Gameplay Frame
-    // Rate (no frame-time hook in this game yet). Only these are
+    // Rate (no frame-time hook in this game yet), and Frame Rate (30 halves
+    // the game's own 30 to 15 fps: no hook gives it two world steps a
+    // frame, as in Need for Speed). Only these are
     // forced (the other hidden rows, the window's size and the wheel's
     // calibration, are this build's own state).
     auto offeredOut = [](Id id) {
         return id == Id::CoolerColors || id == Id::ShadowResolution || id == Id::AspectRatio || id == Id::HdrFormat ||
-            id == Id::HdrPaperWhite || id == Id::AsyncShaders || id == Id::GameplayFrameRate;
+            id == Id::HdrPaperWhite || id == Id::AsyncShaders || id == Id::GameplayFrameRate || id == Id::FrameRate;
     };
     for (const settings::Option& o : settings::Options())
     {
@@ -136,6 +138,12 @@ int main(int argc, char** argv)
     Write(file, "[video]\ncooler_colors = true\nshadow_resolution = \"2x\"\n");
     CHECK(settings::Load(file), "load: %s", settings::LastError().c_str());
     CHECK(settings::GetStoredValue(Id::CoolerColors) == 1 && settings::GetStoredValue(Id::ShadowResolution) == 4, "the file's values stored");
+    // Frame Rate is forced to 60 (the game's own 30 fps, two vblanks a
+    // picture), by the file, the environment and a menu change alike.
+    CHECK(settings::GetInt(Id::FrameRate) == 60, "Frame Rate runs at 60: %d", settings::GetInt(Id::FrameRate));
+    CHECK(settings::Set(Id::FrameRate, 30) == settings::SetResult::Overridden, "Frame Rate set to 30: overridden");
+    CHECK(settings::GetInt(Id::FrameRate) == 60, "Frame Rate stays 60 after a set: %d", settings::GetInt(Id::FrameRate));
+
     if (kCarbon)
     {
         CHECK(!settings::GetBool(Id::CoolerColors), "Carbon: Cooler Colors forced off");

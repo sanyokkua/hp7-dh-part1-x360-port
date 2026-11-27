@@ -93,6 +93,11 @@ sb_test(scaler_test ARGS ${RT}/gpu/renderer.cpp)
 # XGetGameRegion answers as a USA console (0xFF): DH1 picks its US English
 # text only for that (imports_unleashed.cpp is read).
 sb_test(game_region_test ARGS ${RT}/kernel/imports_unleashed.cpp)
+# DH1's Gameplay Frame Rate (game/hp7/frame_time_rule.h, header only): the
+# game's present interval TWO becomes ONE for 60 fps unless a VP6 movie plays
+# (and at Frame Rate 30), other intervals stay; frame_time.cpp is read to
+# check it hooks the packet, the clock update and the movie player.
+sb_test(hp7_frame_time_test ARGS ${RT}/game/hp7/frame_time.cpp)
 # Predicated tiling drawn untiled (gpu/tile_predicate.h, header only): a draw
 # whose bin mask is only a later tile's runs in tile 0 (Half-Blood Prince's
 # right-half objects went missing); command_processor.cpp and renderer.cpp

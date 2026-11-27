@@ -1,18 +1,18 @@
 // SpeedBreaker runtime. GPL-3.0-or-later (see COPYING).
 //
 // Harry Potter and the Deathly Hallows - Part 1: the game interface the engine
-// calls (game/*.h), all "off" for now: this port has no game hooks yet. Every
-// NFS implementation of it hooked recompiled functions or read guest data by
-// the NFS games' own addresses, which mean nothing in this binary; each one
-// here is the "off" answer the engine already handles (the NFS ports' stubs
-// did the same while a game's hook wasn't found). The Half-Blood Prince hooks
-// that were removed at the fork are described in README.md next to this file.
+// calls (game/*.h) that has no hook in this port. Every NFS implementation of
+// it hooked recompiled functions or read guest data by the NFS games' own
+// addresses, which mean nothing in this binary; each one here is the "off"
+// answer the engine already handles (the NFS ports' stubs did the same while
+// a game's hook wasn't found). Game time and movie pacing (game/frame_time.h,
+// game/movie_pacing.h) are DH1's own: frame_time.cpp. The Half-Blood Prince
+// hooks that were removed at the fork are described in README.md next to
+// this file.
 #include <stdafx.h>
 #include <game/cover_callers.h>
-#include <game/frame_time.h>
 #include <game/hfr.h>
 #include <game/language.h>
-#include <game/movie_pacing.h>
 #include <game/split_screen.h>
 #include <game/ultrawide.h>
 
@@ -55,22 +55,6 @@ namespace game::language
 {
     std::string MenuNote(int32_t) { return std::string(); }
     void SetLaunchLanguage(int32_t) {}
-}
-
-// Movie pacing: it hooked the XDK's XMV player. No hook here: no XMV frames
-// to report.
-namespace game
-{
-    int64_t LastMovieFrameNs() { return 0; }
-}
-
-// Game time (the [perf] line's world stats, game/frame_time.h): no frame-time
-// hook, so zeros and a clock that stays at 0. Settings > Display > Gameplay
-// Frame Rate is hidden meanwhile (user/settings.cpp).
-namespace game
-{
-    FrameTimeStats GetFrameTimeStats() { return {}; }
-    double FrameClockMs() { return 0.0; }
 }
 
 // Split screen: it read the NFS front end's player count by address.

@@ -141,7 +141,17 @@ change makes other games size their heaps larger, so retest each game rather tha
 - The autosave (`save/Autosave/auto.sav`).
 - Controls: the PS4 pad works in menus and in gameplay. Hold LT (L2) to lock on, RT (R2) to cast; Start opens the
   pause menu. A/"Talk" does nothing in the sky chase, as expected.
-- No visual glitches seen so far.
+- No visual glitches seen so far. Spell effects match a PS3 reference video: the pale streak and rings behind the
+  reticle, the white sidecar, the clouds.
+- Settings overlay: all six pages show only rows that apply. The HBP/NFS-only rows are hidden (Language, Smooth
+  Motion, Gameplay Frame Rate, Aspect Ratio, HDR format/paper white, Async Shaders, wheel).
+- Release pipeline (2026-11-27):
+  - `tools/make_dmg.sh` takes 59 s and makes a 12.4 MB DMG plus an 11 MB LGPL source archive.
+  - `dmg_no_game_code` passes: 717 files, 261 known hashes, 1024 code windows.
+  - A clean install from the mounted DMG with the ISO (`HP7_NO_UI=1`, a throwaway HOME) takes **31 s** on an M1
+    Pro and includes the icon.
+  - The installed app passes `tools/smoke.sh 60` and `check_app.py`.
+  - The kit needs `scripts/macos/build_deps.sh build/deps`; with no argument it builds elsewhere.
 
 ## 6. Open
 

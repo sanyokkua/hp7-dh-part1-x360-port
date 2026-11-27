@@ -15,8 +15,6 @@ Heap g_userHeap;
 // Runtime-owned allocations (thread blocks, XamAlloc, ...): virtual memory.
 // Kernel objects must sit above 0x80000000 (IsKernelObject), so they come
 // from the physical heap.
-constexpr uint32_t USER_HEAP_SIZE = 256 * 1024 * 1024;
-constexpr uint32_t PHYSICAL_HEAP_SIZE = 64 * 1024 * 1024;
 
 void Heap::Init()
 {

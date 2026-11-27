@@ -260,8 +260,21 @@ uint32_t MmQueryStatistics(X_MM_QUERY_STATISTICS_RESULT* stats)
     stats->size = sizeof(X_MM_QUERY_STATISTICS_RESULT);
     stats->totalPhysicalPages = 0x00020000;  // 512 MB / 4 KB
     stats->kernelPages = 0x00000300;
-    uint32_t used = Physical().UsedPages();  // 4 KB pages
-    stats->title.availablePages = 0x00020000 - std::min<uint32_t>(used, 0x0001FFFF);
+    // The title's own physical pages: the runtime's physical heap (kernel
+    // objects, XamAlloc; kernel/heap.h) is system memory on a console. Counted
+    // as the title's, Deathly Hallows - Part 1 sized its last heap from 64 MB
+    // less, ran out of it while loading and stopped in its "Out of Memory"
+    // halt. As Xenia: 512 MB less the kernel's pages and the title's.
+    const uint32_t runtimePages = PHYSICAL_HEAP_SIZE / 0x1000;
+    const uint32_t used = Physical().UsedPages();  // 4 KB pages
+    const uint32_t titleUsed = used > runtimePages ? used - runtimePages : 0;
+    stats->title.availablePages = 0x00020000 - 0x00000300 - std::min<uint32_t>(titleUsed, 0x0001FCFF);
+    static bool logged = false;
+    if (!logged)
+    {
+        logged = true;
+        fprintf(stderr, "[memory] MmQueryStatistics: %u title pages used, %u available\n", titleUsed, uint32_t(stats->title.availablePages));
+    }
     stats->title.totalVirtualMemoryBytes = 0x2FFF0000;
     stats->title.reservedVirtualMemoryBytes = 0x00160000;
     stats->title.physicalPages = 0x00001000;

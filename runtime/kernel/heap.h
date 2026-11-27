@@ -5,6 +5,12 @@
 #include <mutex.h>
 #include <o1heap.h>
 
+// The runtime's own guest heaps (thread blocks, XamAlloc, kernel objects),
+// carved out of kernel/vmem at start. Not the title's memory: MmQueryStatistics
+// leaves them out of the title's used pages.
+constexpr uint32_t USER_HEAP_SIZE = 256 * 1024 * 1024;
+constexpr uint32_t PHYSICAL_HEAP_SIZE = 64 * 1024 * 1024;
+
 struct Heap
 {
     Mutex mutex;

@@ -438,6 +438,25 @@ bool Recompiler::Recompile(
             }
         };
 
+    // A CTR branch (bdz, bdnz, bdzf, bdnzf, bdnzt) whose target is outside the
+    // function is a conditional tail call, as printConditionalBranch does:
+    // DH1's bdz chains end in tail-branch stubs after the function.
+    auto printCtrBranch = [&](const std::string& condition, uint32_t target)
+        {
+            if (target < fn.base || target >= fn.base + fn.size)
+            {
+                println("\tif ({}) {{", condition);
+                print("\t");
+                printFunctionCall(target);
+                println("\t\treturn;");
+                println("\t}}");
+            }
+            else
+            {
+                println("\tif ({}) goto loc_{:X};", condition, target);
+            }
+        };
+
     auto printSetFlushMode = [&](bool enable)
         {
             auto newState = enable ? CSRState::VMX : CSRState::FPU;
@@ -685,7 +704,7 @@ bool Recompiler::Recompile(
 
     case PPC_INST_BDZ:
         println("\t--{}.u64;", ctr());
-        println("\tif ({}.u32 == 0) goto loc_{:X};", ctr(), insn.operands[0]);
+        printCtrBranch(fmt::format("{}.u32 == 0", ctr()), insn.operands[0]);
         break;
 
     case PPC_INST_BDZLR:
@@ -695,7 +714,7 @@ bool Recompiler::Recompile(
 
     case PPC_INST_BDNZ:
         println("\t--{}.u64;", ctr());
-        println("\tif ({}.u32 != 0) goto loc_{:X};", ctr(), insn.operands[0]);
+        printCtrBranch(fmt::format("{}.u32 != 0", ctr()), insn.operands[0]);
         break;
 
     case PPC_INST_BDNZF:
@@ -706,8 +725,8 @@ bool Recompiler::Recompile(
         // and CR bit BI is false (bdnzf, bdzf) or true (bdnzt). BI: field = BI / 4; lt, gt, eq, so.
         static constexpr const char* CR_BITS[] = { "lt", "gt", "eq", "so" };
         println("\t--{}.u64;", ctr());
-        println("\tif ({}.u32 {} 0 && {}{}.{}) goto loc_{:X};", ctr(), insn.opcode->id == PPC_INST_BDZF ? "==" : "!=",
-            insn.opcode->id == PPC_INST_BDNZT ? "" : "!", cr(insn.operands[0] / 4), CR_BITS[insn.operands[0] % 4], insn.operands[1]);
+        printCtrBranch(fmt::format("{}.u32 {} 0 && {}{}.{}", ctr(), insn.opcode->id == PPC_INST_BDZF ? "==" : "!=",
+            insn.opcode->id == PPC_INST_BDNZT ? "" : "!", cr(insn.operands[0] / 4), CR_BITS[insn.operands[0] % 4]), insn.operands[1]);
         break;
     }
 

@@ -56,6 +56,8 @@ applied in order:
 | 0016 | DH1 port | XenonAnalyse: VS2010 jump tables (shift before addi, nops) |
 | 0017 | DH1 port | Update loads and stores (`lfsu`, `lfsux`, `lfdu`, `lhzu`, `lhzux`, `lhau`, `lbzux`, `lwzux`, `sthu`, `sthux`, `stfsux`, `stfdu`), `addc`, `addme`, `subfze(.)`, `bdzf`, `lvehx` (DH1 uses `bdzf` 464 times, `lfsu` 208) |
 | 0018 | DH1 port | `bdz`/`bdnz`/`bdzf`/`bdnzf`/`bdnzt` to an address outside the function: a conditional tail call, not a `goto` to a missing label |
+| 0019 | DH1 port | `bdzlr`/`bdnzlr` do not end a function (the CRT `memset` was cut short) |
+| 0020 | DH1 port | `cache_registers`: the guest registers as locals, stored back to `ctx` around calls and returns, and the GPR/FPR save/restore helpers inline; `tso_exempt`: functions with plain guest accesses under `SB_GUEST_TSO` (`runtime/cpu/guest_tso.h`). Speed only: the same values |
 
 `scripts/setup_tools.sh` copies it to `tools/XenonRecomp` and builds it for development; `tools/make_dmg.sh` builds the
 kit's copy with Apple's clang. Patches 0012-0014 are general fixes, candidates for the NFS ports and for upstream.

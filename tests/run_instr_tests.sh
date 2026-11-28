@@ -60,34 +60,45 @@ for s in "$WORK"/*.s; do
   "$LLVM"/llvm-objdump -d "$WORK/bin/$n.o" > "$WORK/bin/$n.dis"
 done
 
-# Recompile into the XenonTests project directory (it globs *.cpp). A test
-# function XenonRecomp can't recompile (an instruction it doesn't know) fails
-# the run: it used to be skipped, which read as a pass.
-rm -f "$XR"/XenonTests/*.cpp
-rc=0
-"$XR"/build/XenonRecomp/XenonRecomp "$WORK/bin" "$XR/XenonTests" > "$WORK/recomp.log" 2>&1 || rc=$?
-grep -v "^Recompiling" "$WORK/recomp.log" || true
-if [ $rc != 0 ]; then echo "XenonRecomp failed on the tests (exit $rc)"; exit 1; fi
+# The tests run twice: as XenonRecomp emits code by default, and with
+# cache_registers (patch 0020: the registers as locals), as the game is built.
+run_mode() {
+  mode=$1
+  # Recompile into the XenonTests project directory (it globs *.cpp). A test
+  # function XenonRecomp can't recompile (an instruction it doesn't know) fails
+  # the run: it used to be skipped, which read as a pass.
+  rm -f "$XR"/XenonTests/*.cpp
+  rc=0
+  if [ "$mode" = cache_registers ]; then
+    XENON_TEST_CACHE_REGISTERS=1 "$XR"/build/XenonRecomp/XenonRecomp "$WORK/bin" "$XR/XenonTests" > "$WORK/recomp.log" 2>&1 || rc=$?
+  else
+    "$XR"/build/XenonRecomp/XenonRecomp "$WORK/bin" "$XR/XenonTests" > "$WORK/recomp.log" 2>&1 || rc=$?
+  fi
+  grep -v "^Recompiling" "$WORK/recomp.log" || true
+  if [ $rc != 0 ]; then echo "XenonRecomp failed on the tests (exit $rc)"; exit 1; fi
 
-# Every test in the sources must be in the harness: a test whose label found
-# no recompiled function is left out of main.cpp without a word.
-expected=$(cat "$WORK"/*.s | grep -cE '^test_[A-Za-z0-9_]+:' || true)
-generated=$(grep -cE '^void test_[A-Za-z0-9_]+\(uint8_t\* base\)' "$XR/XenonTests/main.cpp" || true)
-if [ "$expected" != "$generated" ]; then
-  echo "only $generated of $expected tests made it into the harness"; exit 1
-fi
+  # Every test in the sources must be in the harness: a test whose label found
+  # no recompiled function is left out of main.cpp without a word.
+  expected=$(cat "$WORK"/*.s | grep -cE '^test_[A-Za-z0-9_]+:' || true)
+  generated=$(grep -cE '^void test_[A-Za-z0-9_]+\(uint8_t\* base\)' "$XR/XenonTests/main.cpp" || true)
+  if [ "$expected" != "$generated" ]; then
+    echo "only $generated of $expected tests made it into the harness"; exit 1
+  fi
 
-cmake -Wno-deprecated -S "$XR" -B "$XR/build-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER="$LLVM/clang" -DCMAKE_CXX_COMPILER="$LLVM/clang++" \
-  "-DCMAKE_CXX_FLAGS=-include cstdlib" > /dev/null
-# Never run a stale harness: a failed build used to leave the last one in place.
-rm -f "$XR/build-tests/XenonTests/XenonTests"
-if ! ninja -C "$XR/build-tests" XenonTests > "$WORK/harness.build.log" 2>&1; then
-  grep -E "error|FAILED" "$WORK/harness.build.log" | head -20
-  echo "the test harness didn't build"; exit 1
-fi
-echo "---- running $generated tests ----"
-"$XR/build-tests/XenonTests/XenonTests" | tee "$WORK/results.txt"
-failed=$(wc -l < "$WORK/results.txt" | tr -d ' ')
-echo "---- $failed failed checks ----"
-[ "$failed" = 0 ]
+  cmake -Wno-deprecated -S "$XR" -B "$XR/build-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="$LLVM/clang" -DCMAKE_CXX_COMPILER="$LLVM/clang++" \
+    "-DCMAKE_CXX_FLAGS=-include cstdlib" > /dev/null
+  # Never run a stale harness: a failed build used to leave the last one in place.
+  rm -f "$XR/build-tests/XenonTests/XenonTests"
+  if ! ninja -C "$XR/build-tests" XenonTests > "$WORK/harness.build.log" 2>&1; then
+    grep -E "error|FAILED" "$WORK/harness.build.log" | head -20
+    echo "the test harness didn't build"; exit 1
+  fi
+  echo "---- running $generated tests ($mode) ----"
+  "$XR/build-tests/XenonTests/XenonTests" | tee "$WORK/results.$mode.txt"
+  failed=$(wc -l < "$WORK/results.$mode.txt" | tr -d ' ')
+  echo "---- $failed failed checks ($mode) ----"
+  [ "$failed" = 0 ]
+}
+run_mode default
+run_mode cache_registers

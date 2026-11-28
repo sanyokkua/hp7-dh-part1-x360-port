@@ -99,6 +99,9 @@ X=tools/XenonRecomp; clang++ -std=c++20 -O2 -include cstdlib -I$X/XenonUtils -I$
   `.pdata`) ends in `stb; bdzlr; stb; bdzlr; stb; blr` and was cut after the first `bdzlr`, so its tail stored
   one byte where it should store 2 or 3 (the rest became the dead functions `sub_82355ED0`/`sub_82355ED8`). It
   is the only such site in DH1; the regenerated C differs only in `memset`. See §4.
+- XenonRecomp patch **0020** (speed only, §12): `cache_registers` (registers as locals, stored back to `ctx` around
+  calls and returns; the GPR/FPR save/restore helpers inline) and `tso_exempt` (plain guest accesses in the listed
+  functions under `SB_GUEST_TSO`). The generated C grows from 52 to 102 MB; `hpdh1` still builds in ~35 s.
 - Result: 0 FATAL, 0 `// ERROR`, 57 files, 78 MB. The full build takes 32 s wall time (271 s CPU) on an M1 Pro
   with 10 cores. `ctest`: 85 of 85 pass.
 
@@ -453,3 +456,62 @@ handoffs it protects; see `cpu/guest_tso.h`). An inline-asm `ldapr`/`stlr` versi
 barrier too). Plausible recompiler-level gains, not done: registers as locals (`non_argument_as_local`,
 `non_volatile_as_local` etc. in `config/hp7/hp7.toml`, all off; f1–f13 are not covered by them), or a TSO-exempt list
 of leaf compute functions; hidden visibility for the weak `sub_` wrappers (~3% of the main thread).
+
+## 12. 60 fps: faster recompiled code (2026-11-28)
+
+Goal: CPU headroom for Gameplay Frame Rate 60 without changing what the code computes. Measured on the M1 Pro with
+the wedding save at 1x/60 (§10's input script, 110–125 s runs, 5 s windows from 65 s on), the main thread's own CPU
+time per thread (`proc_pidinfo` `PROC_PIDTHREADINFO`; not `sample`, which slows the game to 30–45 fps while it runs
+and so made the main thread look 99% busy in §11). Another agent's game shared the GPU in some runs (GPU 20 ms,
+45–50 fps); CPU per frame is the same in those.
+
+What the cost was (a microbenchmark of `sub_820C3F50`, the 4x4 matrix multiply, 25% of the main thread): 245 ns a
+call as built, 66 ns without `SB_GUEST_TSO`, 210 ns with the registers cached and TSO, 35 ns cached without TSO.
+With TSO, acquire loads only: 210 ns; release stores only: 37 ns. So the `ldapr` loads are the cost (~3.5 ns each,
+they serialize the loads), not the register traffic around them; the stores (`stlr`) are cheap.
+
+Changes (XenonRecomp patch **0020**, `config/hp7/hp7.toml`, `runtime/cpu/guest_tso.h`, `recomp/CMakeLists.txt`):
+- `cache_registers = true`: each function's guest registers are locals, loaded from `ctx` at entry, stored back
+  before every call and return, reloaded after every call. Exact (nothing else touches a thread's `ctx` while its
+  function runs; the runtime's hooks are calls). The `*_as_local` options (UnleashedRecompiled's set) stay off: they
+  assume the ABI (a callee never reads r0/r11/r12/CR/CTR/XER from its caller, the save/restore helpers can be
+  dropped) and give little once the registers are cached. With it, the GPR/FPR save/restore helpers
+  (`__savegprlr_N`, `__restgprlr_N`, `__savefpr_N`, `__restfpr_N`) are inlined as their own instructions (the VMX
+  ones stay calls). Instruction tests run both ways (`tests/run_instr_tests.sh`: 572 tests, 0 failures each).
+- `tso_exempt`: 12 functions get plain guest loads and stores under TSO (a local `sbTsoExempt` hides the global
+  in `guest_tso.h`). The recompiler refuses one with `lwarx`/`stwcx.`, a barrier or an MMIO store. Each is pure math
+  or a copy on memory it is handed, with no spin loop and no integer flag store (the list's comments; `scripts/dis.sh`):
+  the 4x4 and 3x3 matrix multiplies, the matrix-list multiply `sub_821094A0`, the CRT `memcpy` (`sub_82355910`:
+  4 KB copies 534 → 109 ns), dequantize, a mesh interpolation, two CRT math routines, three box/min/max helpers. A
+  handoff around them (a producer's flag, a consumer's index) is in their callers, whose acquire loads and release
+  stores still order the plain accesses. The g13 vertex-ring copies (§11) go through `memcpy`; the GPU reads them
+  after a later kick.
+- `-fvisibility=hidden` on the recompiled library: the weak `sub_` wrappers were weak exports, bound by dyld, so
+  every call went through a stub (`__stubs` 112 KB → 7.7 KB). The runtime's strong hooks still win at link time.
+
+The generated C grows from 52 to 102 MB; `hpdh1` builds in 33–37 s (10 cores).
+
+Per frame, main thread (ms of CPU; function shares from `sample` profiles scaled to the measured total):
+
+| | Before | `cache_registers` | + `tso_exempt` | + hidden | + inline helpers (final) |
+|---|---|---|---|---|---|
+| Main thread | 9.1 (8.8–9.3) | 8.4 | 5.45 | 5.4 | **5.2** (4.9–5.6) |
+| `sub_820C3F50` (4x4 multiply) | 2.25 | | | | 0.32 |
+| `sub_821094A0` (matrix list) | 0.70 | | | | 0.16 |
+| `sub_82355910` (memcpy) | 0.46 | | | | 0.28 |
+| save/restore helpers | 0.57 | | | | 0 (inline) |
+| dyld stubs | 0.09 | | | | 0.01 |
+| everything else | 5.0 | | | | 4.4 |
+| Process, all threads (% of a core) | 222% | | 197% | 196% | 193% |
+
+fps: 60.0 before and after on an idle GPU (the frame is vsync-paced; GPU 11.5 ms). The main thread now has ~11 ms of
+its 16.7 ms free. The next CPU item is not recompiled code: thread `g21` (entry 0x8227B2F8) uses a whole core in every
+state (menus too: `g19`), which looks like a polling wait; `nfsmw-cp` takes 30%.
+
+Verified with the final build: 0 FATAL / 0 ERROR; `ctest` 95 of 95; the wedding at 60 (`scripts/run_dev.sh`, 130 s,
+no crash); the combat script of §5 for 490 s twice (Auto and 1x): no crash or hang, 3 autosaves, 30 fps except where
+the GPU, shared with another game, was over 33 ms.
+
+For the other X360 ports (hp5, hp6, ProStreet, Undercover): patch 0020, `cache_registers` and the visibility flag
+apply as they are (nothing game-specific; a port with mid-asm hooks gets the cached registers by reference, the same
+values). `tso_exempt` needs each game's own list from its profile and disassembly.

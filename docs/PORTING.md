@@ -566,3 +566,45 @@ the GPU, shared with another game, was over 33 ms.
 For the other X360 ports (hp5, hp6, ProStreet, Undercover): patch 0020, `cache_registers` and the visibility flag
 apply as they are (nothing game-specific; a port with mid-asm hooks gets the cached registers by reference, the same
 values). `tso_exempt` needs each game's own list from its profile and disassembly.
+
+## 14. Lens flares through walls (2026-11-28)
+
+**Bug (owner, 60 fps gameplay, Internal Resolution 2x):** star-shaped lens flares of street lamps drawn over walls,
+Harry and the ground in the London alley and street and the Burrow at night, with the lamp hidden.
+
+**How the game does it:** each frame the lights' occlusion test is 17 one-point draws (`vs_12047e14007765e9`,
+`PA_SU_POINT_SIZE` 0x00080008 = 1 pixel, LEQUAL, no writes), each in its own ZPD bracket (reports at 0x076B3xxx;
+three 64-byte blocks per light, used in turn). The flares are the `vs_8ecf0dd8bfef6e10` sprites later in the frame.
+No viz queries: `PM4_VIZ_QUERY` never comes and no `DRAW_INDX` has a viz dword. The light's query ring
+(sub_820E25B0: count at +640, index at +644, 20-byte entries) reads the oldest entry once, two frames after its
+Issue, through GetData (0x820DCF70 → D3D's sub_82287550) and ignores the return value. D3D's GetData, for a query
+whose report still holds Issue's 0xFFFFFEED marker (or whose fence is not passed), stores **1 sample** and returns
+S_FALSE: a pending query reads as a visible light.
+
+**Root cause:** counted occlusion queries (`NFSMW_OCCLUSION`, on by default) store an END's report when its
+submission completes. At 2x the GPU is ~20 ms a frame, so the END reaches guest memory 30–40 ms after the command
+processor: past the two frames (33 ms) the game waits at 60 fps. Every late light read 1 sample → flare drawn. At 30
+fps (66 ms) or 1x (CP → store 8–11 ms) the counts landed in time, which is why it showed only at 60/2x. Evidence:
+same view, 60 fps, 2x: every 0x076B3xxx count 0 (all lights hidden) yet flares drawn; `NFSMW_OCCLUSION=0` (zeros at
+the command processor, never pending): no flares; `NFSMW_OCCLUSION_FAKE=5000`: the owner's flares exactly.
+Xenia's "lights are not occluded" is its fake sample count, a different cause.
+
+**Fix (runtime, generic):** a provisional END report. When the command processor reaches a counted END it stores
+at once the count last stored at that address (`gpu::zpd::LastCounts`, the same light's query three frames back),
+and the real count overwrites it when it lands. A first use (no count yet) stays pending as before. Visible lights
+keep their flares (Shaftesbury Avenue's far lamps: counts 1, flares drawn); a light that changes takes a few frames
+more, as the console's latency. `NFSMW_OCCLUSION_PROVISIONAL=0` turns it off (A/B); the `[zpd]` line counts
+"provisional first".
+
+| Run (alley, 60 fps) | CP → store | Flares on Harry and the wall |
+|---|---|---|
+| 1x, off / on | 11.0 / 7.5 ms | none / none |
+| Auto (2x), off | 40.2 ms | yes |
+| Auto (2x), on | 37.1 ms | none |
+
+Perf at Auto: no cost (one 32-byte store per END, 18 a frame); fps 44–49 off vs 48–54 on in the same view (fewer
+flare sprites; GPU shared with another agent, so noisy). Test: `tests/zpd_report_test.cpp` `Provisional()`.
+
+For the other X360 ports (hp5, hp6, ProStreet, Undercover): the same runtime code, counting on by default; any game
+that reads a query once without retrying (as here) sees a late one as 1 sample. Backport `LastCounts` and the
+provisional store as they are; check with the `[zpd]` line.

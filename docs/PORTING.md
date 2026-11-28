@@ -667,3 +667,14 @@ Not checked here: the wedding tent and the Burrow (no save there); they use the 
 Backport: OotP, HBP, ProStreet and Undercover have the same `draw_clear.h` (`Classify` refuses any alpha-tested
 draw); the fix is generic (a depth-only draw never runs a pixel shader) and safe to copy, then check each game's
 shadows.
+
+## 16. Backports from Deathly Hallows - Part 2 (2026-11-28)
+
+Taken: XAM `XamShowMessageBoxUIEx` / `XamShowKeyboardUI` answered instead of stubs that end the game, and
+`XamUserGetSigninState` signs in user 0 only (DH1 imports all three; not called in these runs); the GPU diagnostics
+(`NFSMW_DUMP_SHADERS`, `NFSMW_LOG_PS_TEXTURES`, `NFSMW_GPU_EXP` 32/64/128); untouched pages of a scaled resolve left
+unfilled (`NFSMW_RESOLVE_UNTOUCHED`, `NFSMW_AB=8`): 348 slot fills a frame saved in the sky chase at 2x, paired GPU
+gain 0.1 ms (35 of 60 window pairs faster). Picture: `NFSMW_CHECK_PRESENT_SEC` at the sky chase with it on and off: the
+same scene. **Not taken: plain vertex shaders** (`NFSMW_VS_PLAIN`, DH2 `a458192`): slower here, paired `NFSMW_AB=4`
+in the sky chase 0.2 ms at 2x (16.5 -> 16.7 ms, 13 of 62 pairs faster) and 0.1 ms at 1x (9.2 -> 9.4 ms, 5 of 67).
+Runs: New Game, both movies skipped, 130 s of sky chase combat, 4 x 230 s, no crash, no new log lines.

@@ -453,3 +453,54 @@ handoffs it protects; see `cpu/guest_tso.h`). An inline-asm `ldapr`/`stlr` versi
 barrier too). Plausible recompiler-level gains, not done: registers as locals (`non_argument_as_local`,
 `non_volatile_as_local` etc. in `config/hp7/hp7.toml`, all off; f1–f13 are not covered by them), or a TSO-exempt list
 of leaf compute functions; hidden visibility for the weak `sub_` wrappers (~3% of the main thread).
+
+## 12. 60 fps at Auto (2x): the GPU's resolves (2026-11-28)
+
+Same save and input script as §11, `NFSMW_GPU_TIMING=1`. Another agent's game instance shared the GPU in most runs
+(GPU time jumps 20 → 27–36 ms while it runs), so every number here is an in-run A/B: `NFSMW_AB=<mask>` turns the
+mask's features off in every other 120-frame window (`[ab] window ending: on|off` before each `[perf]` line) and
+the gain is the median over adjacent window pairs. `NFSMW_PASS_PROFILE` now also times each piece of GPU work between
+passes (`gap ... resolve / texture load / scaled untile / fill`; each mark costs a MoltenVK blit encoder, so the gap
+total reads ~1.5 ms high).
+
+**What the 7.5 ms between passes was** (2x profile, frame 4800): the scene's 1152x720 colour copies, scaled
+(~0.2–0.4 ms each, 6 a frame); 1x depth copies from the 2x depth (~0.2–0.4 ms, 3); the shadow cascades' scaled
+copies with a fill of 366 fresh scaled slots from 1x data (0.37 ms); scaled untiles of post-processing textures
+(0.67 + 0.07 ms); 1x texture reloads of resolved textures.
+
+Root causes and fixes (both on by default, generic in `gpu/renderer.cpp`'s `Resolve`; backport to the other X360
+ports):
+
+| Fix | Root cause | Switch / test | Paired gain (GPU ms/frame) |
+|---|---|---|---|
+| Repeated resolves skip their copy (`gpu/resolve_repeat.h`) | The game copies its scene's depth (094AF000) and colour (08E37000) out, then does both again with nothing drawn between, every frame | `NFSMW_RESOLVE_REPEAT=0`; `resolve_repeat_test` | 2x 0.75 |
+| What a resolve writes whole (`gpu/resolve_cover.h`) | The 3072x1024 shadow map's memory is reused by the bloom/post buffers (09BFF000, 09CD7000, 0A013000 … inside it). Every frame the cascades' resolves trampled those buffers' pages, so (a) each cascade refilled its fresh scaled slots from 1x data first, though it rewrites those pages whole, and (b) each post resolve found its cached textures "written since their load": no store into them, so they were loaded again (1x) or untiled again from the scaled pool (2304x1440). Now a page a 32-bit resolve covers whole isn't filled first, and a texture of the resolve's surface whose texels it all writes takes its words whatever wrote the memory before | `NFSMW_RESOLVE_COVER=0`; `resolve_cover_test` (against the resolve shader's tiled addresses) | 2x 2.6 (with repeats on) |
+
+Both together (`NFSMW_AB=3`, 150 s runs, `[resolve] per frame: 2.0 repeats skipped, 755 scaled slots not filled, 29
+stores into textures written whole`; scaled loads 3 → 0, texture uploads 10 → 3 a frame):
+
+| Internal resolution | Paired GPU gain | GPU ms, cleanest windows: before / after | fps (whole run, shared GPU) before / after |
+|---|---|---|---|
+| 1x | 1.7 ms | 10.4–10.7 / 9.9–10.0 (55-pass scene state: 17.2 / 15.2) | 57.0 / 60.1 |
+| 1.5x | 3.3 ms | 17.9–18.6 / 16.6–17.1 | 40.2 / 44.4 |
+| Auto (2x) | 3.9 ms | 21.2 / 19.2 | 28.5 / 32.5 (another instance on the GPU throughout) |
+
+Picture: 2x and 1x screenshots (`NFSMW_CHECK_PRESENT_SEC=80,100`) with both on and both off show the same tent,
+lighting, light shafts, bloom and shadows (NPC poses differ: not the same game frame).
+
+**Tried, no gain, not kept:**
+- *Fewer passes for the lens flares.* "55 passes at 2x vs 39 at 1x" in §11 is game state, not scale: with the
+  sun's flares in view the game alternates a depth-only occlusion query and a colour-only flare nine times (18
+  one-draw passes); 1x runs show 55 too once the camera turns (frame ~5900). A merge that starts a pass with both
+  sets attached (draws masked as `NFSMW_PASS_MERGE` bit 2) cut 55 → 37 passes, but the paired GPU difference was
+  within noise (≤ 0.3 ms): on the M1 Pro these tiny passes are cheap.
+- *Copying the target into the hosted scaled texture* (a blit instead of the resolve shader's scattered stores):
+  DH1's colour resolves all swap red and blue (`copy_dest_swap`), which an image copy can't; never applied.
+
+**What limits 2x next** (19–20 ms GPU, idle machine): the scene passes, ~8.5 ms (the 111-draw pass 3.9–4.3 ms at 2x
+but 2.6–3.0 at 1x: vertex/texture-bound, not pixels; the 110-draw pass 2.3 ms, pixel-bound); the scaled colour
+resolves ~0.3 ms each (bandwidth: 4 samples to the pool or the hosted texture + the 1x average to guest memory and
+the fused texture); the draw clears (one-draw passes that LOAD what they overwrite, ~0.9 ms, plus their blits into the
+other EDRAM layouts). Ideas, not done: a colour version of the deferred shadow resolve (texture samples the target
+in place; would remove most scaled colour resolve cost), clear passes as `DONT_CARE` loads, shader cost of the
+111-draw pass.

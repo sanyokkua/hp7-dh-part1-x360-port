@@ -720,3 +720,14 @@ Format, HDR Paper White, Asynchronous Shaders, Screen Resolution (iOS only), the
 Found: Gameplay Frame Rate's help said "Needs Frame Rate at 60", a row this build hides (DH2's finding, its 685f729):
 removed, and `settings_offered_test` checks it (90e1f5b). Internal Resolution's help ("Auto: ... up to 2x on a Mac's
 built-in GPU") is right for DH1: its Auto doesn't follow Gameplay Frame Rate (that is DH2's own budget, DH2 cbc56b9).
+
+## 18. Release 0.1.1 (prepared 2026-11-28)
+
+The DH2 backports and the overlay audit; VERSION 0.1.1, CHANGELOG in player words, README (2fd1cc7).
+- `tools/make_dmg.sh` (117 s, under other agents' load): `Harry-Potter-Deathly-Hallows-Part-1-0.1.1.dmg`, 12.4 MB, SHA-256 69bc906a...e22c6b, and the
+  LGPL source archive (11 MB, e9aeaf0f...8df72c). `tests/dmg_no_game_code.sh` PASS (719 files, 261 known hashes,
+  1024 code windows). `tools/publish_check.sh` PASS. ctest: all pass (`guest_time_test` and `swapchain_use_test`
+  failed once under `-j6` with a load average of ~15 and pass when run alone).
+- Clean install from the mounted DMG in a throwaway HOME (`HP7_NO_UI=1 HP7_IMPORT_ISO=... HP7_INSTALL_DIR=...`):
+  103 s. The installed app from its player folder with `build/play`'s save, Continue, 140 s: `[build]` v0.1.1 (2fd1cc7), play at 30.0 fps, no hang or crash report.
+  Install deleted after. Not pushed, not tagged.

@@ -26,6 +26,7 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
         crRegistersAsLocalVariables = main["cr_as_local"].value_or(false);
         nonArgumentRegistersAsLocalVariables = main["non_argument_as_local"].value_or(false);
         nonVolatileRegistersAsLocalVariables = main["non_volatile_as_local"].value_or(false);
+        cacheRegisters = main["cache_registers"].value_or(false);
 
         restGpr14Address = main["restgprlr_14_address"].value_or(0u);
         saveGpr14Address = main["savegprlr_14_address"].value_or(0u);
@@ -62,6 +63,12 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
         {
             for (auto& entry : *entriesArray)
                 secondaryEntries.push_back(*entry.value<uint32_t>());
+        }
+
+        if (auto exemptArray = main["tso_exempt"].as_array())
+        {
+            for (auto& entry : *exemptArray)
+                tsoExempt.insert(*entry.value<uint32_t>());
         }
 
         if (auto invalidArray = main["invalid_instructions"].as_array())

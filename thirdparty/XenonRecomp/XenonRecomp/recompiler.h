@@ -74,4 +74,5 @@ struct Recompiler
     // into the output as an #error, and counted. The run then fails.
     size_t fatalProblems = 0;
     void Fatal(const std::string& message);
+    std::unordered_set<uint32_t> tsoExemptFound;
 };

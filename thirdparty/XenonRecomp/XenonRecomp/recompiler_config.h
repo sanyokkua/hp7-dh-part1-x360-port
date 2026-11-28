@@ -39,6 +39,12 @@ struct RecompilerConfig
     bool crRegistersAsLocalVariables = false;
     bool nonArgumentRegistersAsLocalVariables = false;
     bool nonVolatileRegistersAsLocalVariables = false;
+    // Every guest register a function names is a local copy: loaded at entry,
+    // stored back before each call and return, reloaded after each call.
+    bool cacheRegisters = false;
+    // Functions whose guest loads and stores need no ordering (pure math and
+    // copies): they declare sbTsoExempt, which SB_GUEST_TSO's macros read.
+    std::unordered_set<uint32_t> tsoExempt;
     uint32_t restGpr14Address = 0;
     uint32_t saveGpr14Address = 0;
     uint32_t restFpr14Address = 0;

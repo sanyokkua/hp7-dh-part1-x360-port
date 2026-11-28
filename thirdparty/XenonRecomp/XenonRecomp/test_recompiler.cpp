@@ -45,6 +45,8 @@ size_t TestRecompiler::RecompileTests(const char* srcDirectoryPath, const char* 
 
             TestRecompiler recompiler;
             recompiler.config.outDirectoryPath = dstDirectoryPath;
+            // XENON_TEST_CACHE_REGISTERS=1: test the code cache_registers makes.
+            recompiler.config.cacheRegisters = getenv("XENON_TEST_CACHE_REGISTERS") != nullptr;
             recompiler.image = Image::ParseImage(exeFile.data(), exeFile.size());
 
             auto stem = file.path().stem().string();

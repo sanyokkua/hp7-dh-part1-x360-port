@@ -382,6 +382,72 @@ bool Recompiler::Recompile(
             return *(data + 1) == c_eieio;
         };
 
+    // cache_registers: a call to a register save/restore helper (__savegprlr_N,
+    // __restgprlr_N, __savefpr_N, __restfpr_N: straight std/ld/stw/lwz/stfd/lfd
+    // and mtlr up to a blr) is its instructions inline, as the helper's own code
+    // emits them, so the registers need not go through ctx for the call.
+    // Anything else in the helper (the VMX ones) keeps the call.
+    auto printInlineHelper = [&](uint32_t address, const std::string& name) -> bool
+        {
+            if (!config.cacheRegisters || (name.find("__save") != 0 && name.find("__rest") != 0))
+                return false;
+            const auto* words = reinterpret_cast<const uint32_t*>(image.Find(address));
+            if (words == nullptr)
+                return false;
+            std::string code = fmt::format("\t// {} inline\n", name);
+            bool fpu = false;
+            for (uint32_t i = 0; i < 64; i++)
+            {
+                ppc_insn h;
+                ppc::Disassemble(words + i, 4, address + i * 4, h);
+                if (h.opcode == nullptr)
+                    return false;
+                const uint32_t id = h.opcode->id;
+                if (id == PPC_INST_BLR)
+                {
+                    if (fpu)
+                        out += "\tctx.fpscr.disableFlushMode();\n";
+                    out += code;
+                    return true;
+                }
+                if (id == PPC_INST_MTLR)
+                {
+                    if (!config.skipLr)
+                        code += fmt::format("\tctx.lr = {}.u64;\n", r(h.operands[0]));
+                    continue;
+                }
+                if (h.operands[2] == 0)
+                    return false;
+                const std::string at = fmt::format("{}.u32 + {}", r(h.operands[2]), int32_t(h.operands[1]));
+                switch (id)
+                {
+                case PPC_INST_STD:
+                    code += fmt::format("\tPPC_STORE_U64({}, {}.u64);\n", at, r(h.operands[0]));
+                    break;
+                case PPC_INST_LD:
+                    code += fmt::format("\t{}.u64 = PPC_LOAD_U64({});\n", r(h.operands[0]), at);
+                    break;
+                case PPC_INST_STW:
+                    code += fmt::format("\tPPC_STORE_U32({}, {}.u32);\n", at, r(h.operands[0]));
+                    break;
+                case PPC_INST_LWZ:
+                    code += fmt::format("\t{}.u64 = PPC_LOAD_U32({});\n", r(h.operands[0]), at);
+                    break;
+                case PPC_INST_STFD:
+                    fpu = true;
+                    code += fmt::format("\tPPC_STORE_U64({}, {}.u64);\n", at, f(h.operands[0]));
+                    break;
+                case PPC_INST_LFD:
+                    fpu = true;
+                    code += fmt::format("\t{}.u64 = PPC_LOAD_U64({});\n", f(h.operands[0]), at);
+                    break;
+                default:
+                    return false;
+                }
+            }
+            return false;
+        };
+
     auto printFunctionCall = [&](uint32_t address)
         {
             if (address == config.longJmpAddress)
@@ -404,6 +470,9 @@ bool Recompiler::Recompile(
                     if (config.nonVolatileRegistersAsLocalVariables && (targetSymbol->name.find("__rest") == 0 || targetSymbol->name.find("__save") == 0))
                     {
                         // print nothing
+                    }
+                    else if (printInlineHelper(address, targetSymbol->name))
+                    {
                     }
                     else
                     {
@@ -2600,6 +2669,130 @@ void Recompiler::Fatal(const std::string& message)
     fatalProblems++;
 }
 
+// cache_registers: the guest registers a function names (ctx.r3, ctx.f1,
+// ctx.cr6, ...) become locals, copied from ctx at entry and back to ctx
+// before every call and every return, and from ctx again after every call.
+// Between calls no one else reads or writes this thread's ctx, so the
+// function computes the same values; but the locals never escape, so clang
+// keeps them in host registers across guest memory accesses (which, ordered
+// for SB_GUEST_TSO, are barriers for everything that escapes, ctx included).
+// `body` is the function's code; `decls` gets the locals and the two macros.
+static bool IsIdentChar(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static bool IsCachedRegister(std::string_view n)
+{
+    auto digits = [&](size_t from, int maxValue)
+        {
+            if (from >= n.size() || n.size() - from > 3)
+                return false;
+            int v = 0;
+            for (size_t i = from; i < n.size(); i++)
+            {
+                if (n[i] < '0' || n[i] > '9')
+                    return false;
+                v = v * 10 + (n[i] - '0');
+            }
+            return v <= maxValue;
+        };
+    if (n == "ctr" || n == "xer" || n == "reserved" || n == "lr" || n == "msr")
+        return true;
+    if (n.size() >= 3 && n.substr(0, 2) == "cr")
+        return digits(2, 7);
+    if (n.size() >= 2 && (n[0] == 'r' || n[0] == 'f'))
+        return digits(1, 31);
+    if (n.size() >= 2 && n[0] == 'v')
+        return digits(1, 127);
+    return false;
+}
+
+static void CacheRegisters(std::string& body, std::string& decls)
+{
+    std::vector<std::string> names;
+    std::string result;
+    result.reserve(body.size() + body.size() / 4);
+    size_t lineStart = 0;
+    while (lineStart < body.size())
+    {
+        size_t lineEnd = body.find('\n', lineStart);
+        if (lineEnd == std::string::npos)
+            lineEnd = body.size();
+        std::string line;
+        std::string_view in(body.data() + lineStart, lineEnd - lineStart);
+        for (size_t i = 0; i < in.size();)
+        {
+            if (in.compare(i, 4, "ctx.") == 0 && (i == 0 || !IsIdentChar(in[i - 1])))
+            {
+                size_t j = i + 4;
+                while (j < in.size() && IsIdentChar(in[j]))
+                    j++;
+                std::string name(in.substr(i + 4, j - i - 4));
+                if (IsCachedRegister(name))
+                {
+                    if (std::find(names.begin(), names.end(), name) == names.end())
+                        names.push_back(name);
+                    line += "l_";
+                    line += name;
+                    i = j;
+                    continue;
+                }
+            }
+            line += in[i++];
+        }
+
+        // A call: the callee works on ctx, so it gets the registers before
+        // and they are read back after.
+        size_t indent = line.find_first_not_of('\t');
+        std::string_view stmt = indent == std::string::npos ? std::string_view() : std::string_view(line).substr(indent);
+        bool isCall = stmt.substr(0, 23) == "PPC_CALL_INDIRECT_FUNC(" && stmt.size() >= 2 && stmt.substr(stmt.size() - 2) == ");";
+        constexpr std::string_view callTail = "(ctx, base);";
+        if (!isCall && stmt.size() > callTail.size() && stmt.substr(stmt.size() - callTail.size()) == callTail)
+        {
+            isCall = true;
+            for (size_t k = 0; k < stmt.size() - callTail.size(); k++)
+                isCall = isCall && IsIdentChar(stmt[k]);
+        }
+        if (isCall)
+            line = line.substr(0, indent) + "{ SB_FLUSH(); " + std::string(stmt) + " SB_RELOAD(); }";
+
+        constexpr std::string_view ret = "return;";
+        constexpr std::string_view flushRet = "{ SB_FLUSH(); return; }";
+        for (size_t at = line.find(ret); at != std::string::npos; at = line.find(ret, at))
+        {
+            if (at > 0 && IsIdentChar(line[at - 1]))
+            {
+                at += ret.size();
+                continue;
+            }
+            line.replace(at, ret.size(), flushRet);
+            at += flushRet.size();
+        }
+
+        result += line;
+        if (lineEnd < body.size())
+            result += '\n';
+        lineStart = lineEnd + 1;
+    }
+
+    if (names.empty())
+        return;
+
+    for (auto& n : names)
+        decls += fmt::format("\tauto l_{} = ctx.{};\n", n, n);
+    decls += "#define SB_FLUSH() do {";
+    for (auto& n : names)
+        decls += fmt::format(" ctx.{} = l_{};", n, n);
+    decls += " } while (0)\n#define SB_RELOAD() do {";
+    for (auto& n : names)
+        decls += fmt::format(" l_{} = ctx.{};", n, n);
+    decls += " } while (0)\n";
+
+    result += "\tSB_FLUSH();\n#undef SB_FLUSH\n#undef SB_RELOAD\n";
+    body = std::move(result);
+}
+
 bool Recompiler::Recompile(const Function& fn, uint32_t entry)
 {
     auto base = fn.base;
@@ -2780,6 +2973,22 @@ bool Recompiler::Recompile(const Function& fn, uint32_t entry)
         fmt::println("Function at {:X} ends prematurely with instruction {} at {:X}", fn.base, insn.opcode != nullptr ? insn.opcode->name : "INVALID", base - 4);
 #endif
 
+    std::string cacheDecls;
+    if (config.tsoExempt.count(fn.base) != 0)
+    {
+        // Exempt only code with no ordering of its own: atomics, barriers
+        // and MMIO stores keep the ordered accesses.
+        for (const char* op : { "// lwarx ", "// ldarx ", "// stwcx. ", "// stdcx. ", "// sync", "// lwsync", "// eieio", "PPC_MM_" })
+        {
+            if (out.find(op) != std::string::npos)
+                Fatal(fmt::format("tso_exempt function {:X} has {}", fn.base, op));
+        }
+        cacheDecls += "	[[maybe_unused]] constexpr bool sbTsoExempt = true;\n";
+        tsoExemptFound.insert(fn.base);
+    }
+    if (config.cacheRegisters)
+        CacheRegisters(out, cacheDecls);
+
     println("}}\n");
 
 #ifndef XENON_RECOMP_USE_ALIAS
@@ -2831,6 +3040,8 @@ bool Recompiler::Recompile(const Function& fn, uint32_t entry)
 
     if (localVariables.ea)
         println("\tuint32_t ea{{}};");
+
+    out += cacheDecls;
 
     // Secondary entry: jump in after the local declarations (C++ forbids
     // jumping past their initialisation).
@@ -2958,6 +3169,12 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             fmt::println("Recompiling functions... {}%", static_cast<float>(i + 1) / functions.size() * 100.0f);
 
         Recompile(functions[i]);
+    }
+
+    for (uint32_t address : config.tsoExempt)
+    {
+        if (tsoExemptFound.count(address) == 0)
+            Fatal(fmt::format("tso_exempt {:X} is not a function start", address));
     }
 
     for (uint32_t entry : config.secondaryEntries)

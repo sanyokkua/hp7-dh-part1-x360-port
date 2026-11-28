@@ -41,6 +41,11 @@ if(SB_MSVC_FRONTEND)
         "/FI${ROOT}/runtime/platform/win32/guest_setjmp.h")
 else()
     target_compile_options(NfsmwRecompLib PRIVATE
+        # Not exported from the executable: the weak sub_ wrappers were weak
+        # exports, which macOS binds at load time, so every call to one went
+        # through a dyld stub (~3% of the main thread). The runtime's strong
+        # hooks (PPC_FUNC(sub_...)) still replace them at static link time.
+        -fvisibility=hidden
         # Checked indirect calls (runtime/cpu/indirect.cpp). SHELL: keeps each
         # -include with its file (CMake drops a repeated plain -include).
         "SHELL:-include \"${ROOT}/runtime/cpu/indirect.h\""

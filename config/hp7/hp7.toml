@@ -23,6 +23,30 @@ reserved_as_local = false
 cr_as_local = false
 non_argument_as_local = false
 non_volatile_as_local = false
+# Patch 0020: every guest register a function names is a local, stored back to ctx before
+# each call and return and reloaded after each call (the same values; clang keeps them in
+# host registers). The *_as_local options above stay off: they assume the ABI.
+cache_registers = true
+# Patch 0020: plain (unordered) guest loads and stores in these functions under SB_GUEST_TSO
+# (runtime/cpu/guest_tso.h). Each one is pure math or a copy on memory it is handed: no
+# lwarx/stwcx., sync/lwsync/eieio or MMIO (the recompiler checks), no spin loop, no integer
+# store that another thread could poll. A handoff around them is in their callers, whose
+# acquire loads and release stores still order them. Chosen from scripts/dis.sh; see
+# docs/PORTING.md section 12.
+tso_exempt = [
+    0x820C3F50, # 4x4 matrix multiply: 128 lfs, 48 fmadds, 16 fmuls, 16 stfs, blr
+    0x821094A0, # each matrix of a list (count at +8) times a matrix: memcpy to the stack, the same multiply, stfs back
+    0x820C96E8, # 3x3 matrix multiply: lfs/fmadds/fmuls, 9 stfs to r3
+    0x82355910, # CRT memcpy: ld/std, lwz/stw, lbz/stb, dcbt/dcbtst, bdnz loops bounded by the length
+    0x82105C50, # dequantize: 4 lhz from r4, fcfid through a stack slot, 4 stfs (+ sign bit) to r3
+    0x820FF8E0, # vertex/index lookup and interpolation: lwz/lwzx of the mesh, lfsx, stfs of 3 floats
+    0x82356058, # CRT math (fsel/fctid range reduction, polynomial): stack temps only
+    0x82356138, # CRT math, as 0x82356058: stack temps only
+    0x82110078, # box corners: lfs, fadds/fsubs, 69 stfs into r3's struct
+    0x82110430, # min/max of floats, calls 0x82110078: lfs/stfs, LR saved on the stack
+    0x8210FCB8, # float compare/clamp: 14 lfs, no stores
+    0x82110548, # float min/max: lfs, 7 stfs
+]
 # Found by survey/xexsurvey.cpp byte patterns (one hit each).
 restgprlr_14_address = 0x823558B0
 savegprlr_14_address = 0x82355860

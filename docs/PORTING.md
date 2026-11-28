@@ -146,6 +146,8 @@ Game facts:
 | XMA voices silent (menu music; in combat up to 11 voices at once): 0 XMA frames decoded | XAudio (XDK 11775) programs its XMA contexts itself: a 96-byte shadow per context, copied into the 64-byte hardware context, then a `stwbrx` of the context's bit to the kick register (0x650 at 0x7FEA1940 + 4·(index/32), `sub_8236D8B0`); a read-back pass (`sub_8236D740`, between 0x601 = 2 and 3 at 0x7FEA1804) copies dwords 0–3 back and locks (0x690, 0x7FEA1A40); a new voice clears (0x6A0, 0x7FEA1A80, `sub_8236CF18`). It gets the context index from the context array's physical address in register 0x600 (0x7FEA1800, `sub_8236CEB8`, `lwbrx`). All of this was plain memory: nothing decoded, and 0x600 read 0 | The recompiled code's MMIO stores (`PPC_MM_STORE_U32`, a store before `eieio`) go to `XmaWriteRegister` for 0x7FEA0000–0x7FEAFFFF (`runtime/cpu/guest_mmio.h`, force-included; `apu/xma_registers.h`): a kick runs one decode pass as `XMAEnableContext` does, a clear is Xenia's `Clear`, a lock needs nothing (passes are synchronous). `XmaInit` makes the context array at startup and puts its address in 0x600. Register kicks skip the EA players' starved-ring fake (it moved the write offset onto unread output), and a read offset changed since the last pass drops the frame in progress (as Xenia) |
 | Night at the Burrow (Chapter 2): round light spots on the tent walls slid with the camera, shadow edges crawled over Harry's coat, the tent walls and fringe lit evenly and too bright | Pixel parameter generation was not implemented. With `SQ_PROGRAM_CNTL.param_gen` set, the console writes the pixel's position (vPos, whole numbers) and face (sign of x) into pixel shader register `SQ_CONTEXT_MISC.param_gen_pos`; the runtime left it 0. DH1's lit passes read it (9 shader pairs in the first 110 s at the wedding, register 11 after 11 interpolators, or 2/4), so every pixel was lit as if it sat in the screen's corner | `gpu/param_gen.h`: the register is part of the pipeline key, the pixel variant defines `PARAM_GEN` and writes `paramGen()` (`(gl_FragCoord.xy - 0.5)` over the render scale, x's sign bit for a back face, zw 0) over the interpolator (as Xenia). `NFSMW_PARAM_GEN=0` = old rule; `param_gen_test`. A/B with param gen on every other frame (static camera in the tent): spot lights now fall in pools on the curtains, the even bright band on the fringe is gone. Runtime-wide: backport candidate (OotP, HBP, ProStreet, Undercover; check whether they set param_gen) |
 | (latent) Textures sampled with the fetch constant's filters only | A tfetch instruction carries its own mag/min/mip/anisotropy filters that replace the fetch constant's (Xenia: `GetSamplerParameters` merges the shader's sampler binding). The runtime ignored them. DH1's sky shaders set them: 2:1 anisotropy on slots 0–5, point mag/min/mip on slots 6–8 | `gpu/texture_filters.h`: the translator records the first tfetch's filters per slot, the draw patches fetch dword 3 before the texture lookup (also the texture cache's key, so its sampler follows). Pixel shader's filters win for a slot both stages read. `NFSMW_SHADER_FILTERS=0` = old rule. No visible change in the sky (A/B shots); the tunnel was not reached by a script. Runtime-wide: backport candidate |
+| Night scenes (wedding tent, Burrow lawn, London street and alley): big hard-edged dark or light shapes on the ground and walls that slid and flickered as the camera moved, even with the camera still in dialogue | The shadow cascades kept each other's depths. The game draws 3 sun cascades of 1024x1024 one after another into one 1x D24S8 surface (pitch 1040) and clears it between them the way Direct3D splits a clear: a 4x rectangle at pitch 520 (1x columns 0-959) and a 1x one (columns 960-1023), both depth-only. The casters before the clear leave alpha test on (`RB_COLORCONTROL` 0x0E), and `draw_clear::Classify` refused any draw with alpha test on, though a depth-only draw runs no pixel shader: the 4x part never reached the 1x layout, so cascade 2 held cascade 0's and 1's casters, projected through the wrong matrix (§15) | `draw_clear::Draw::pixelShaderRuns`: in depth-only mode alpha test and the bound shader don't stop a clear. `NFSMW_DRAW_CLEAR_DEPTH_ONLY=0` = old rule; `draw_clear_test`. Runtime-wide: backport to OotP, HBP, ProStreet, Undercover (same `draw_clear.h`) |
+
 The first four and the XamContentGetCreator fix are runtime-wide: backport candidates for HBP, OotP, ProStreet and Undercover. The MmQueryStatistics
 change makes other games size their heaps larger, so retest each game rather than copy it blindly. The XenonRecomp
 fix is for every X360 port: OotP's, HBP's, ProStreet's and Undercover's generated C also end a function at a
@@ -608,3 +610,58 @@ flare sprites; GPU shared with another agent, so noisy). Test: `tests/zpd_report
 For the other X360 ports (hp5, hp6, ProStreet, Undercover): the same runtime code, counting on by default; any game
 that reads a query once without retrying (as here) sees a late one as 1 sample. Backport `LastCounts` and the
 provisional store as they are; check with the `[zpd]` line.
+
+## 15. Sliding night shadows: the cascades kept each other's casters (2026-11-28)
+
+Owner's play-test (2026-11-28, after the param_gen fix f8de0e3): big hard-edged dark polygons and light wedges on the
+ground and walls at the wedding tent, the Burrow lawn and the London street and alley, sliding with the camera.
+
+**How the shadows work.** Per frame: 3 sun cascades, each 1024x1024, drawn into one depth surface (EDRAM base 0x4C0,
+1x, pitch 1040) and resolved side by side into a 3072x1024 `k_24_8` texture (09B27000, +0x20000 per cascade). The
+forward-lit pixel shader (`ps_a822c0b3f8ae18b1`, vertex shader `a041b74ea0f1a0b1`) gets each cascade's light-space x,
+y and depth in interpolators 7, 8, 9 (one cascade per component), picks the first cascade that holds the pixel, and
+does a 4-tap point-filtered PCF. Past the cascades it fades to "in shadow" by view distance (24.6 m, 6.15 m ramp).
+
+**Ruled out** (static camera in dialogue, the shadow on the street changes from frame to frame; same pattern every
+run): 1x vs Auto, `NFSMW_RESOLVE_REPEAT=0` + `NFSMW_RESOLVE_COVER=0`, `NFSMW_SHADOW_DEFER=0`, `NFSMW_FUSE_PARTIAL=0`,
+`NFSMW_RESOLVE_TO_TEXTURE=0`, `NFSMW_OCCLUSION_FAKE`, predicated tiling (no packet skipped), hardware depth bias (the
+game sets none), clipping (`PA_CL_CLIP_CNTL` 0x80000). The caster and receiver matrices agree (caster `c0-c2` = the
+receiver's scale times its light rows; the caster depth offsets are the receiver's + 7e-6..3.7e-5, the game's bias).
+
+**Evidence.** Debug pixel shaders (the translated GLSL patched at load, temporary) showed:
+- Cascades 1 and 2 both hold the street in front of the player but disagree: cascade 1's map is empty there (depth
+  1.0), cascade 2's is 0.1 m+ above the street (receiver depth - map > 2e-4).
+- Skipping the draws of cascade 0's casters alone (a temporary per-frame draw counter) changed cascade 2's map at the
+  street; skipping cascade 2's own casters left cascade 0's and 1's shapes in its third of the atlas. The surface
+  was not cleared between cascades.
+- The clears (`NFSMW_DRAW_LOG_VERTICES`): a 1x rectangle x 959.5..1023.5 and a 4x rectangle at pitch 520 x
+  -0.5..479.5, y -0.5..511.5 (1x columns 0-959), z 1, depth-only mode, `RB_DEPTHCONTROL` 0x76 (z ALWAYS, written).
+  At the frame's start `RB_COLORCONTROL` is 0x06 and both are classified as clears; between cascades it is 0x0E
+  (alpha test on, left by the alpha-tested casters), `Classify` returned "not a clear", and the 4x part stayed in the
+  pitch-520 layout. The 1x layout kept the earlier cascades' depths in columns 0-959.
+
+So each later cascade cast the earlier cascades' casters through its own (camera-fitted) matrix: shadows of things
+that aren't there, which move whenever the cascade fits move with the camera.
+
+**Fix** (`gpu/draw_clear.h`, `renderer.cpp`): `Draw::pixelShaderRuns`. A depth-only draw runs no pixel shader
+(`depth_only.h`; the renderer already draws it without one), so neither the alpha test nor the bound shader's kills,
+fetches or depth export can stop it from being a clear. `NFSMW_DRAW_CLEAR_DEPTH_ONLY=0` keeps the old rule;
+`draw_clear_test` has DH1's cascade clear.
+
+**After** (same save and script): the street is evenly moonlit with Harry's own shadow, the wedge is gone; still camera:
+no frame-to-frame change; right-stick orbit (`NFSMW_VIRTUAL_PAD`): no dark polygons following the camera. Same at 1x
+and Auto.
+
+Cost: each cascade clear now goes through `PropagateDrawClear` both ways (the 1x strip to the 4x layout, the 4x part to
+the 1x one): 6 depth blits and pass breaks a frame. Sequential 100 s runs, same save, the last 6 `[perf]` windows: GPU
+busy 12.7 -> 13.4 ms at 1x, 22.05 -> 22.4 ms at Auto (2x). If it matters, a clear written as a clear of the other
+layout's rectangle (one value) could replace the blit.
+
+Tools left behind: none (the debug shader patch, draw skip counter and clear log were temporary). The scratch
+translator for dumped shaders (`NFSMW_DUMP_SHADERS` writes guest byte order: byte-swap before `TranslateShader`) is a
+dozen lines around `gpu::TranslateShader`.
+
+Not checked here: the wedding tent and the Burrow (no save there); they use the same cascade path and clear.
+Backport: OotP, HBP, ProStreet and Undercover have the same `draw_clear.h` (`Classify` refuses any alpha-tested
+draw); the fix is generic (a depth-only draw never runs a pixel shader) and safe to copy, then check each game's
+shadows.

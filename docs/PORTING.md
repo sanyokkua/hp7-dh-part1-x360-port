@@ -678,3 +678,45 @@ gain 0.1 ms (35 of 60 window pairs faster). Picture: `NFSMW_CHECK_PRESENT_SEC` a
 same scene. **Not taken: plain vertex shaders** (`NFSMW_VS_PLAIN`, DH2 `a458192`): slower here, paired `NFSMW_AB=4`
 in the sky chase 0.2 ms at 2x (16.5 -> 16.7 ms, 13 of 62 pairs faster) and 0.1 ms at 1x (9.2 -> 9.4 ms, 5 of 67).
 Runs: New Game, both movies skipped, 130 s of sky chase combat, 4 x 230 s, no crash, no new log lines.
+
+## 17. Overlay audit after the DH2 backports (2026-11-28)
+
+Every row the overlay shows (46: Display 7, Graphics 6, Audio 3, Input 3, Controls 24, Advanced 3), re-checked as in
+DH2's audit, on the dev build (M1 Pro, built-in 120 Hz screen, 2560x1440 window, throwaway HOME, `build/play`'s save
+copied in; other agents' games ran at the same time, load average 12-30). Rows were changed live through the overlay
+(`NFSMW_UI_KEYS`: F1, arrows, E for the next page, Shot) or by environment variable at launch. DH1 pauses under the
+overlay, so shots in one visit differ only by the setting: compared over the pixels left of the panel that are
+identical in all six baseline shots (99.5% of them; two baselines: identical).
+
+| Row | How verified | Evidence | Verdict |
+|---|---|---|---|
+| Fullscreen | `NFSMW_FULLSCREEN=1` | `screen 1728x1117 (fullscreen)`, swapchain 3456x2104 against 2560x1440 | works |
+| V-Sync | `NFSMW_VSYNC=0` | `present mode IMMEDIATE (V-Sync off)` against `FIFO (V-Sync on)` | works |
+| Gameplay Frame Rate | `NFSMW_GAMEPLAY_FPS`, at 1x (the GPU was shared) | 60: 35-53 fps in play (world 120 frames, 5-87 with 2+ steps) against 30.0 at 30 (120 with 2+); menus 59.5-60.0; a movie: `movie playing: 30 fps while it plays`. At 2x under that load the GPU limited both to 17-26 | works |
+| Brightness | live 0 -> +5 -> 0 | luma 53.8 -> 79.2 (PSNR 19.7 dB); tone line `128->154.6` | works |
+| Xbox 360 Display Gamma | live On -> Off -> On | luma 53.8 -> 58.0 (35.0 dB); `the game's ramp #1` | works |
+| HDR Output | `NFSMW_HDR=1` | `HDR: Auto chose Extended Linear`, `swapchain: HDR (R16G16B16A16_SFLOAT, extended linear sRGB, up to 1.20x)` | works (needs an EDR display with headroom) |
+| HDR Strength | `NFSMW_HDR_STRENGTH=4x` | the display gave 1.20x headroom, so 4x can't show | kept, unproven on this screen |
+| Anti-Aliasing | live Off | 29.3% of the stable pixels change (39.9 dB) | works |
+| Upscaling | live Bilinear | `upscaling: bilinear, 2304x1440 -> 2560x1440`; 45.7% change (49.8 dB) | works |
+| Sharpening | live 0.30 -> 0.55 | 15.1% change (60.0 dB) | works |
+| Anisotropic Filtering | live Auto -> Off | 44.7% change (38.6 dB) | works |
+| Mipmaps | live Off, On | `mipmaps off: 419 textures dropped`; 46.0% change (36.9 dB) | works |
+| Internal Resolution | live Auto -> 1x -> Auto | `2x2 -> 1x1 (1280x720, setting): 5 targets and 6 scaled textures replaced`; 91.1% change (28.7 dB); Auto again: 0.24% | works |
+| Master Volume | live 100 -> 95 -> 100 % | `[audio] gain 0.9025 (volume 95%)`, `gain 1.0000` | works |
+| Mute | live On, Off | `gain 0.0000 (volume 100%, muted)`, then `gain 1.0000` | works |
+| Mute in Background | live On, `FocusLost` / `FocusGained` | `gain 0.0000 (... muted in the background)`, `gain 1.0000` on focus | works |
+| Stick Deadzone | `NFSMW_VIRTUAL_PAD`, `NFSMW_INPUT_LOG` | 8%: LX 0.05 -> game 0, 0.20 -> 4273; 25%: 0.20 -> 0, 0.40 -> 6553 | works |
+| Trigger Deadzone | same | 2%: RT 0.01 -> 0, 0.10 -> 21; 15%: 0.10 -> 0, 0.30 -> 45 | works |
+| Vibration | virtual pad, LT+RT held (aim, cast) in play | On: `rumble: game low 6012, high 12038; Vibration on`, the pad gets the same (803 times); `NFSMW_VIBRATION=0`: `Vibration off (the controller gets 0)`, the pad gets nothing | works (unproven in section 8; now seen); a real pad's motors not tried |
+| Controls (24 rows) | not run live | the key map is generic and unit tested (`key_map_test`, `key_names_test`); scripted key events don't change SDL's keyboard state | kept, not run live |
+| Performance Overlay | live On, menu closed | box top left: fps, frame time, CPU render, GPU, draws | works |
+| Save Bug Report | live | `[bugreport] saved .../hp7-dh1-bug-report-v0.1.0-...zip` (5 files: README, system.txt, settings.toml, the log, a screenshot) | works (not run in section 8) |
+| Check for Updates | live (GitHub) | `[update] up to date: running v0.1.0, the latest release is v0.1.0` | works |
+
+Hidden already (unchanged): Frame Rate, Language, Smooth Motion, Cooler Colors, Shadow Resolution, Aspect Ratio, HDR
+Format, HDR Paper White, Asynchronous Shaders, Screen Resolution (iOS only), the wheel page.
+
+Found: Gameplay Frame Rate's help said "Needs Frame Rate at 60", a row this build hides (DH2's finding, its 685f729):
+removed, and `settings_offered_test` checks it (90e1f5b). Internal Resolution's help ("Auto: ... up to 2x on a Mac's
+built-in GPU") is right for DH1: its Auto doesn't follow Gameplay Frame Rate (that is DH2's own budget, DH2 cbc56b9).

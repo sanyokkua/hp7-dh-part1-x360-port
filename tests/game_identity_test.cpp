@@ -53,7 +53,7 @@ namespace
     {
         CHECK(std::string_view(SB_APP_NAME) == "Harry Potter and the Deathly Hallows - Part 1", "%s", SB_APP_NAME);
         CHECK(std::string_view(SB_GAME_NAME) == "Harry Potter and the Deathly Hallows - Part 1", "%s", SB_GAME_NAME);
-        CHECK(SB_HAS_RELEASES == 0, "no release repository yet: Check for Updates is off (set SB_HAS_RELEASES to 1 with the first release)");
+        CHECK(SB_HAS_RELEASES == 1, "Check for Updates asks the GitHub releases");
         CHECK(std::string_view(SB_GITHUB_REPO) == "sanyokkua/hp7-dh-part1-x360-port", "%s", SB_GITHUB_REPO);
         CHECK(std::string_view(SB_FILE_PREFIX) == "hp7-dh1", "%s", SB_FILE_PREFIX);
         CHECK(std::string_view(install::kPickedSubfolder) == "Deathly Hallows Part 1 Game", "%s", install::kPickedSubfolder);

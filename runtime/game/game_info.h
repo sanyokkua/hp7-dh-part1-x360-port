@@ -50,5 +50,5 @@
 #define SB_IOS_APP_NAME "Harry Potter and the Deathly Hallows - Part 1"
 
 #ifndef SB_HAS_RELEASES
-#define SB_HAS_RELEASES 0  // no release repository yet (set to 1 once SB_GITHUB_REPO has releases); Check for Updates asks SB_GITHUB_REPO's releases
+#define SB_HAS_RELEASES 1  // Check for Updates asks SB_GITHUB_REPO's releases
 #endif

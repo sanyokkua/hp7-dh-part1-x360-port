@@ -3,7 +3,7 @@
 *Harry Potter and the Deathly Hallows – Part 1* (EA Bright Light / Electronic Arts), the Xbox 360 version, ported to run
 natively on Apple Silicon Macs.
 
-**Version 0.1.0** ([Releases](https://github.com/sanyokkua/hp7-dh-part1-x360-port/releases)). Played for 35 minutes in one go, with a controller: the
+**Version 0.1.1** ([Releases](https://github.com/sanyokkua/hp7-dh-part1-x360-port/releases)). Played for 35 minutes in one go, with a controller: the
 Malfoy Manor cutscene, the Seven Potters sky chase and the road and tunnel chase, the Burrow, the wedding and the Death
 Eater attack, London (Shaftesbury Avenue, the cloak and newspaper-seller missions, the café fight), Grimmauld Place
 (Kreacher, the Dementors, the Patronus) and the Forest of Dean up to the abandoned substation, with saving and Continue.

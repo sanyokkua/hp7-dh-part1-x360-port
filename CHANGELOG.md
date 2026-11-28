@@ -3,6 +3,12 @@
 What changed in each version of the Harry Potter and the Deathly Hallows – Part 1 port, newest first. The game shows a
 version's entry once, the first time that version starts (it is built into the game).
 
+## v0.1.1
+
+- The help under Settings > Display > Gameplay Frame Rate no longer mentions a Frame Rate setting that the menu
+  doesn't have.
+- Updated the port's runtime to the latest version (from the Deathly Hallows – Part 2 port) for better stability.
+
 ## v0.1.0
 
 First release: *Harry Potter and the Deathly Hallows – Part 1* (USA Xbox 360 disc), built on your Mac from your own disc

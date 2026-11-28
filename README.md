@@ -3,9 +3,19 @@
 *Harry Potter and the Deathly Hallows – Part 1* (EA Bright Light / Electronic Arts), the Xbox 360 version, ported to run
 natively on Apple Silicon Macs.
 
-**Version 0.1.0 (unreleased).** TBD (DH1 port in progress): what is played, speed and resolution are not known yet. There is
-no release yet, so there is no download. The installer is meant to work the series' way: it builds the game on your Mac from
-your own disc.
+**Version 0.1.0** ([Releases](https://github.com/sanyokkua/hp7-dh-part1-x360-port/releases)). Played for 35 minutes in one go, with a controller: the
+Malfoy Manor cutscene, the Seven Potters sky chase and the road and tunnel chase, the Burrow, the wedding and the Death
+Eater attack, London (Shaftesbury Avenue, the cloak and newspaper-seller missions, the café fight), Grimmauld Place
+(Kreacher, the Dementors, the Patronus) and the Forest of Dean up to the abandoned substation, with saving and Continue.
+No rendering problems seen; some objects load in late, as in the game. On an M1 Pro at 2x the console's resolution
+(Internal Resolution Auto) and Gameplay Frame Rate 60, levels ran at 38 to 50 fps (the GPU is the limit); at 1x
+they hold 60 in the wedding, and 1.5x is close to it. Cutscenes and movies run at the game's own 30 fps. It installs the
+series' way: the installer builds the game on your Mac from your own disc.
+
+<p align="center">
+  <img src="docs/screenshots/title.webp" width="49%" alt="The title screen">
+  <img src="docs/screenshots/sky.webp" width="49%" alt="The Seven Potters sky chase">
+</p>
 
 ## What it is
 
@@ -45,11 +55,11 @@ How it was made, step by step: [docs/PORTING.md](docs/PORTING.md). Changes per v
 You need:
 - an **Apple Silicon Mac** (M1 or newer) with **macOS 15 or newer**;
 - **Apple's Command Line Tools** (the installer offers to install them);
-- free disk space: TBD (DH1 port in progress);
+- free disk space: about 7 GB (the game's files take 6.4 GB; the translated code and its build take about 0.2 GB while they are made and are removed afterwards; the app is 51 MB), plus about 10 MB of shaders in the cache folder as you play. The install takes about a minute on an M1 Pro;
 - your own disc image (ISO) of the **USA Xbox 360 release** of *Harry Potter and the Deathly Hallows – Part 1* (title
   454108F9). Nothing of the game is included: the installer builds it on your Mac from your disc.
 
-1. Once a release exists, download `Harry-Potter-Deathly-Hallows-Part-1-<version>.dmg` from
+1. Download `Harry-Potter-Deathly-Hallows-Part-1-<version>.dmg` from
    [Releases](https://github.com/sanyokkua/hp7-dh-part1-x360-port/releases), open it and drag
    **Harry Potter and the Deathly Hallows - Part 1 Installer** to Applications.
 2. **Open it.** The installer isn't notarized by Apple, so the first time macOS refuses. Close that message (don't move
@@ -70,7 +80,8 @@ The app's icon is made from the game's own title image on your disc, like the ot
 ### Controls
 
 **A controller** works as on the Xbox 360: anything macOS knows (Xbox, PlayStation, MFi). Connect it before or while the
-game runs. Which controls the game uses: TBD (DH1 port in progress).
+game runs. In the game: the left stick moves, the right stick looks, **LT** locks on, **RT** casts, **A** talks,
+**LB** conjures a Patronus near Dementors, **Start** pauses.
 
 **The keyboard** works as a controller at the same time. The defaults (Settings > Controls changes them, two keys for
 each control):
@@ -108,6 +119,7 @@ applies at once. At the bottom: **Reset page**, **Close** and **Quit Game**.
 |---|---|---|---|
 | Display | Fullscreen | On, **Off** | the whole screen without a window frame; the picture keeps its 16:9 shape |
 | | V-Sync | **On**, Off | each picture waits for the display's refresh (no tearing) |
+| | Gameplay Frame Rate | **30 fps (original)**, 60 fps | the rate in levels and menus; the game keeps its speed at 60. Cutscenes and movies stay at 30 |
 | | Brightness | -5 to +5, **0** | lighter or darker shadows and mid-tones |
 | | Xbox 360 Display Gamma | **On**, Off | the gamma ramp the game sets for the console's TV output |
 | | HDR Output | On, **Off** | only on an HDR (EDR) screen such as a MacBook Pro's: highlights above normal white |
@@ -153,11 +165,30 @@ To remove the game, delete **Harry Potter and the Deathly Hallows - Part 1** fro
 
 ### Known limits
 
-TBD (DH1 port in progress). Nothing has been played or checked yet.
+- Played and checked so far: the menus, the Malfoy Manor cutscene, the Seven Potters sky chase, the road and tunnel
+  chase, the Burrow, the wedding and the Death Eater attack, London (Shaftesbury Avenue, the cloak and newspaper-seller
+  missions, the café fight), Grimmauld Place and the Forest of Dean up to the abandoned substation, and saving and
+  Continue. The chapters after that haven't been played through yet.
+- At 2x (Internal Resolution Auto on a built-in GPU) heavy scenes run below 60 fps on an M1 Pro: 38 to 50 fps in the
+  Burrow, London and Grimmauld Place. Choose 1x or 1.5x for a steady 60.
+- Some objects and levels of detail load in late, as they do in the game itself.
+- Kinect mode is not ported: the game is played with a controller or the keyboard.
+- Only the USA disc (title 454108F9) is supported.
+- HDR Output and Fullscreen were tried on a MacBook Pro's built-in screen only. In the dark scenes HDR lifts white
+  robes and lights further than the console's picture does; turn it off for the console look.
 
 ## Screenshots
 
-TBD (DH1 port in progress).
+<p align="center">
+  <img src="docs/screenshots/sky.webp" width="49%" alt="The Seven Potters sky chase">
+  <img src="docs/screenshots/wedding.webp" width="49%" alt="The wedding at night, Xenophilius Lovegood at the tables">
+  <img src="docs/screenshots/london.webp" width="49%" alt="London: Harry running past a telephone box">
+  <img src="docs/screenshots/substation.webp" width="49%" alt="The abandoned substation in the Forest of Dean">
+  <img src="docs/screenshots/title.webp" width="49%" alt="The title screen">
+  <img src="docs/screenshots/settings.webp" width="49%" alt="The settings menu over the main menu">
+</p>
+
+The gameplay pictures are from a play-through at 2x resolution, cropped to the game's picture.
 
 ## How it works
 
@@ -165,7 +196,7 @@ The Xbox 360 runs the game's program, `default.xex` (PowerPC code, encrypted and
 three-core IBM CPU with Microsoft's kernel and ATI's Xenos graphics chip. A Mac has none of these, so:
 
 - **The program is translated once.** XenonRecomp reads `default.xex`, finds its functions and writes each as a C++
-  function (size of the output: TBD). Apple's compiler turns that into ARM code for your Mac. This happens on
+  function (about 70 MB of C++ in 57 files). Apple's compiler turns that into ARM code for your Mac. This happens on
   your Mac, from your disc, when you install: the download holds none of the game. The translated code is checked file by
   file against the code this release was tested with.
 - **A runtime stands in for the console.** What the game asked of the Xbox 360's kernel and system (threads, files,
@@ -174,11 +205,19 @@ three-core IBM CPU with Microsoft's kernel and ATI's Xenos graphics chip. A Mac 
 - **Graphics:** the game still writes the Xenos chip's command lists. The runtime reads them, translates the chip's
   shaders to SPIR-V and draws with Vulkan, which MoltenVK runs on Metal, at a higher resolution, then anti-aliases and
   scales the picture for your screen.
-- **Sound and movies:** TBD (DH1 port in progress).
-- **The engine** is EA Bright Light's. Its details are TBD (DH1 port in progress).
-- **Hand-written parts** for this game (`runtime/game/hp7/`): none yet. The Half-Blood Prince's hooks (exit code of a
-  thread, a tiling guard, the 60 fps option) were removed because their addresses belong to another engine; what they did
-  is in `runtime/game/hp7/README.md`. Findings: [docs/PORTING.md](docs/PORTING.md).
+- **Sound and movies:** the game's sound is Audiokinetic Wwise on the console's XAudio, with XMA-compressed music and
+  voices (`.pck` files). The runtime decodes XMA with FFmpeg and plays it through SDL. The movies (the cutscenes and
+  the menus' backgrounds) are the game's own VP6 files, decoded by the game; they run at 30 fps.
+- **The engine** is EA Bright Light's own (`Game_FINAL.exe`, built with Visual Studio 2010 and the Xbox 360 XDK
+  11775), not the EA UK engine of the Order of the Phoenix and the Half-Blood Prince. Levels are zlib-compressed
+  `.bin.gz` files, movies are VP6, sound is Wwise. Only the runtime and the installer carry over from those ports.
+- **Hand-written parts** for this game (`runtime/game/hp7/`): the 60 fps hook (`frame_time.cpp`: the game asks
+  the console for a picture every second refresh; the hook asks for every refresh except while a movie plays, and
+  the game, which times its world by the clock, keeps its speed). Made for this game in the runtime: the cutscene skip
+  (Start or Back ends a story movie through the file layer, `game/movie_skip.h`), the USA region the game reads to
+  choose US English, the scaler that shows the game's 1152x720 picture at 16:9, the lens-flare and shadow fixes
+  (occlusion results and the shadow cascades' clears), and the pipeline warm-up. Their facts and numbers:
+  [docs/PORTING.md](docs/PORTING.md).
 
 ## Architecture
 
@@ -227,7 +266,7 @@ flowchart TB
 | `config/hp7/` | XenonRecomp's configuration for this game's `default.xex` (addresses and jump tables only) |
 | `recomp/` | builds the translated code into a library |
 | `thirdparty/` | XenonRecomp (hedge-dev's, with this project's patches applied) and extract-xiso, vendored |
-| `patches/` | the patches on XenonRecomp (`xenonrecomp/`, 0001-0015) and on FFmpeg (`ffmpeg/`) |
+| `patches/` | the patches on XenonRecomp (`xenonrecomp/`, 0001-0020) and on FFmpeg (`ffmpeg/`) |
 | `installer/`, `mac/` | the installer app and the scripts it runs on the player's Mac (disc import and check, build, icon, app) |
 | `tools/` | the installer kit and DMG, the LGPL source archive, the boot check, the publish check |
 | `scripts/` | dependencies, dev runs and screenshots, the recompiler's setup, the Mac app, disassembly |
@@ -249,7 +288,7 @@ scripts/recomp_hp7.sh                        # XenonRecomp: default.xex -> ppc-h
 cmake -S . -B build/hp7 -G Ninja -DCMAKE_BUILD_TYPE=Release -DSB_GAME=hp7 -DSB_TESTS=ON \
   -DCMAKE_C_COMPILER=/opt/homebrew/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/homebrew/opt/llvm/bin/clang++
 cmake --build build/hp7 && ctest --test-dir build/hp7 -j4
-tools/smoke.sh                               # boot check: 60 s, START, the settings menu, the last frame not black (not adapted to DH1 yet)
+tools/smoke.sh                               # boot check: 60 s, START, the settings menu, the last frame not black
 scripts/run_dev.sh /tmp/hp7-run 600          # play this build with a throwaway HOME (SAVE_FROM=<save folder>)
 scripts/macos/build_deps.sh build/deps       # once, for the DMG: SDL3, Vulkan loader, glslang, SPIRV-Tools, FFmpeg-XMA for macOS 15
 tools/make_dmg.sh                            # the installer DMG (build/kit with Apple's clang), checked by tests/dmg_no_game_code.sh

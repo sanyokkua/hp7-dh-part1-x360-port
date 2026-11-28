@@ -17,7 +17,7 @@ The identity changed:
 - The player folder `~/Library/Application Support/Harry Potter and the Deathly Hallows - Part 1` (ASCII hyphen in
   paths); display title with an en dash; `kPickedSubfolder` "Deathly Hallows Part 1 Game"; DMG
   `Harry-Potter-Deathly-Hallows-Part-1-<version>.dmg`.
-- GitHub repository `sanyokkua/hp7-dh-part1-x360-port`; `SB_HAS_RELEASES 0` (Check for Updates is off until the first
+- GitHub repository `sanyokkua/hp7-dh-part1-x360-port`; `SB_HAS_RELEASES 1` since the repository exists (it was 0, Check for Updates off, until the first
   release).
 - Paths: `game-hp7/`, `ppc-hp7/`, `config/hp7/hp7.toml` (the folder is made when the disc is surveyed),
   `manifest_hp7.inc`, `import_stubs_hp7.cpp`, `scripts/recomp_hp7.sh`, `build/hp7`. Installer variables `HP7_*`; the
@@ -26,7 +26,7 @@ The identity changed:
 - `runtime/install/manifest_hp7.inc` and `runtime/kernel/import_stubs_hp7.cpp` were deleted with the HBP ones: they are
   regenerated from this disc (`scripts/gen_install_manifest.py`, `scripts/gen_import_stubs.py`). The runtime does not
   build until the manifest exists.
-- The CHANGELOG heading is `## v0.1.0 (unreleased)`: the build and `tests/game_identity_test.cpp` read the
+- The CHANGELOG heading is `## v0.1.0`: the build and `tests/game_identity_test.cpp` read the
   entry as `## v<VERSION>`.
 
 The Half-Blood Prince hooks were removed. DH1 is EA Bright Light's engine, not EA UK's, so the HBP addresses

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Harry Potter and the Deathly Hallows – Part 1",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "serial": "454108F9",
+    "sha1": "b58426bbbf46c59fc3519fb74dbf482303849e30"
+  },
+  "project": "Harry Potter Deathly Hallows – Part 1 for Mac",
+  "status": "playable",
+  "targets": [
+    "macOS"
+  ],
+  "toolchain": "Xenonrecomp",
+  "approach": "Static recompilation of the Xbox 360 PowerPC code to C++ (XenonRecomp) on the SpeedBreaker runtime, Vulkan on MoltenVK",
+  "maintainers": [
+    {
+      "name": "sanyokkua",
+      "link": "https://github.com/sanyokkua"
+    }
+  ],
+  "links": [
+    {
+      "label": "Releases",
+      "url": "https://github.com/sanyokkua/hp7-dh-part1-x360-port/releases"
+    },
+    {
+      "label": "SpeedBreaker: Carbon",
+      "url": "https://github.com/SpeedBreakerProject/speedbreaker-carbon"
+    },
+    {
+      "label": "XenonRecomp",
+      "url": "https://github.com/hedge-dev/XenonRecomp"
+    }
+  ],
+  "notes": "macOS on Apple Silicon, USA disc only. Played about an hour without problems."
+}

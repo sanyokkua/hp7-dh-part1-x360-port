@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "hp7dh1",
+  "title": "Harry Potter and the Deathly Hallows - Part 1",
+  "disc": "Harry Potter and the Deathly Hallows - Part 1 (USA; En, Fr, De, Es, It)",
+  "prefix": "HP7DH1",
+  "bundle_id": "io.github.sanyokkua.hp7dh1",
+  "category": "public.app-category.adventure-games",
+  "ready": true,
+  "not_ready_message": "Harry Potter and the Deathly Hallows - Part 1 is recognised, but its port is not finished yet.",
+  "xex": {
+    "title_id": "0x454108F9",
+    "sha256": "6501874dbfafa238048eb1aaebe1c17d9c5a11f6c9e98fff0f714e64b335471e",
+    "edition": "USA (English, French, German, Spanish, Italian)",
+    "other_editions": {}
+  },
+  "frameworks": [
+    "libSDL3.0.dylib",
+    "libxma.dylib"
+  ],
+  "copy": [
+    "default.xex",
+    "HD",
+    "PAL",
+    "kinect"
+  ],
+  "data_files": [
+    "*.pck",
+    "*.vp6",
+    "*.gz",
+    "*_anim.bin",
+    "kinect.xex"
+  ],
+  "space_needed_mb": 7200,
+  "copy_rest": true
+}
